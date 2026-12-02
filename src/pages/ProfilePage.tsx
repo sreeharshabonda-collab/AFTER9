@@ -55,7 +55,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const [lbAlias, setLbAlias] = useState(activeUser.leaderboardAlias || '');
 
   const state = engine.getState();
-  const ownedStore = state.stores.find((s) => s.ownerId === activeUser.id) ?? null;
+  const ownedStore =
+    state.stores.find((s) => s.ownerId === activeUser.id && s.approvalStatus === 'approved') ??
+    null;
   const activationRec = state.sellerActivationRecords.find(
     (r) => r.applicantId === activeUser.id
   );

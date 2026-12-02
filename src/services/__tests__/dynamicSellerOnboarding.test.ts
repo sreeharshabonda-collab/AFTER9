@@ -43,6 +43,7 @@ describe('Dynamic Seller Onboarding & Store Isolation', () => {
   it('supports end-to-end dynamic seller onboarding, store creation, PIN verification, isolation, and suspension', () => {
     const engine = new MarketplaceEngine();
     const { admin, applicant, buyer } = makeDynamicTestUsers();
+    buyer.studentVerified = true;
     engine.syncLiveProfiles([admin, applicant, buyer]);
 
     // 1. Admin creates a new category and a new dynamic store (zero hardcoded store IDs)
@@ -188,5 +189,88 @@ describe('Dynamic Seller Onboarding & Store Isolation', () => {
     expect(syncedStore).toBeDefined();
     expect(syncedStore?.ownerId).toBe(applicant.id);
     expect(engine.getState().users[applicant.id].ownedStoreId).toBe('midnight-chai-hub');
+  });
+
+  it('removes a seller safely (preserving history, cancelling pending orders, converting to student_buyer) and allows reactivation', () => {
+    const engine = new MarketplaceEngine();
+    const { admin, applicant, buyer } = makeDynamicTestUsers();
+    buyer.studentVerified = true;
+    engine.syncLiveProfiles([admin, applicant, buyer]);
+
+    const store = engine.adminCreateStore({
+      adminId: admin.id,
+      name: 'Removable Seller Mart',
+      ownerId: applicant.id,
+      pickupLocationHint: 'Room 205',
+      assignedCategories: ['snacks'],
+    });
+    const prod = engine.upsertSellerProduct({
+      sellerId: applicant.id,
+      storeId: store.id,
+      name: 'Waffle Pack',
+      description: 'Crispy waffle',
+      category: 'snacks',
+      packInfo: '1 pack',
+      pricePaise: 3000,
+      lowStockThreshold: 2,
+      isActive: true,
+      imageSrc: '/img/waffle.png',
+    });
+    engine.addStockBatch({
+      sellerId: applicant.id,
+      storeId: store.id,
+      productId: prod.id,
+      individualUnits: 5,
+      totalCostPaise: 10000,
+      fundingSource: 'new_owner_capital',
+      purchaseDate: '2026-12-02',
+      batchNumber: 'B1',
+    });
+
+    // Buyer places a pending reserved order
+    engine.addToCart(buyer.id, prod.id, 2);
+    const { sellerOrders } = engine.confirmOrder({
+      customerId: buyer.id,
+      paymentMethod: 'cash',
+      idempotencyKey: `idem-rem-${Date.now()}`,
+    });
+    const order = sellerOrders[0];
+    expect(order.status).toBe('reserved');
+    expect(engine.getState().products.find((p) => p.id === prod.id)?.reservedStock).toBe(2);
+
+    // Primary Super Admin cannot be removed
+    const biscuitsStore = engine.getState().stores.find((s) => s.id === 'biscuits-store')!;
+    biscuitsStore.ownerId = admin.id;
+    expect(() => engine.adminRemoveSeller(admin.id, 'biscuits-store')).toThrow(/Primary Super Admin/);
+
+    // Remove seller
+    const res = engine.adminRemoveSeller(admin.id, store.id, 'End of semester');
+    expect(res.cancelledOrders).toBe(1);
+    expect(res.unpublishedProducts).toBe(1);
+
+    const updatedOwner = engine.getState().users[applicant.id];
+    const updatedStore = engine.getState().stores.find((s) => s.id === store.id)!;
+    const updatedProd = engine.getState().products.find((p) => p.id === prod.id)!;
+    const updatedOrder = engine.getState().sellerOrders.find((o) => o.id === order.id)!;
+
+    expect(updatedOwner.role).toBe('student_buyer');
+    expect(updatedOwner.ownedStoreId).toBeUndefined();
+    expect(updatedStore.approvalStatus).toBe('revoked');
+    expect(updatedStore.isOpen).toBe(false);
+    expect(updatedProd.isActive).toBe(false);
+    expect(updatedProd.reservedStock).toBe(0);
+    expect(updatedOrder.status).toBe('cancelled');
+    // Historical ledger & batches preserved
+    expect(engine.getState().inventoryBatches.some((b) => b.storeId === store.id)).toBe(true);
+    expect(engine.getState().financialLedger.some((l) => l.storeId === store.id)).toBe(true);
+
+    // New orders are blocked
+    expect(() => engine.addToCart(buyer.id, prod.id, 1)).toThrow();
+
+    // Reactivate seller via admin authorization
+    engine.adminReactivateSeller(admin.id, store.id, 'New semester');
+    expect(engine.getState().users[applicant.id].role).toBe('business_seller');
+    expect(engine.getState().stores.find((s) => s.id === store.id)?.approvalStatus).toBe('approved');
+    expect(engine.getState().stores.find((s) => s.id === store.id)?.isOpen).toBe(true);
   });
 });

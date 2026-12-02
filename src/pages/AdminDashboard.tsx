@@ -12,6 +12,8 @@ import {
 import {
   adminCreateCategoryInSupabase,
   adminCreateStoreInSupabase,
+  adminReactivateSellerInSupabase,
+  adminRemoveSellerInSupabase,
   adminReviewSellerApplicationInSupabase,
   adminSetEmergencyClosureInSupabase,
   adminSetStoreCategoryInSupabase,
@@ -39,6 +41,7 @@ const ADMIN_TABS: { id: AdminDashboardTab; label: string }[] = [
   { id: 'overview', label: 'Platform Overview' },
   { id: 'approvals', label: 'Approval Centre' },
   { id: 'users', label: 'All Users' },
+  { id: 'seller_management', label: 'Seller Management' },
   { id: 'stores_products', label: 'Stores & Categories' },
   { id: 'categories', label: 'Categories' },
   { id: 'leaderboards', label: 'AFTER9 Champions' },
@@ -68,6 +71,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [newStoreName, setNewStoreName] = useState('');
   const [newStoreOwnerId, setNewStoreOwnerId] = useState('');
   const [newStoreRoom, setNewStoreRoom] = useState('');
+  const [confirmRemoveStoreId, setConfirmRemoveStoreId] = useState<string | null>(null);
+  const [removeSellerReason, setRemoveSellerReason] = useState('');
 
   const state = engine.getState();
   const stats = engine.getSuperAdminStats(admin.id);
@@ -723,6 +728,201 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               )}
             </Card>
           ))}
+        </div>
+      )}
+
+      {/* SELLER MANAGEMENT (Founders, Retail & Manual Sellers) */}
+      {activeTab === 'seller_management' && (
+        <div className="space-y-4">
+          <Card className="p-4 text-xs text-[#9CA3AF]">
+            Manage all founders, retail sellers, and manually assigned store owners. Removing a seller
+            converts them back to a <strong className="text-[#F5F5F5]">student_buyer</strong>, revokes
+            Seller Portal access, deactivates their store, unpublishes active listings, and cancels
+            pending reserved orders while preserving all historical orders, inventory, and financial
+            records.
+          </Card>
+
+          {state.stores.length === 0 ? (
+            <Card className="p-6 text-center text-xs text-[#9CA3AF]">
+              No seller stores registered yet.
+            </Card>
+          ) : (
+            <div className="space-y-3">
+              {state.stores.map((s) => {
+                const owner = state.users[s.ownerId];
+                const actRec = state.sellerActivationRecords.find(
+                  (r) => r.applicantId === s.ownerId
+                );
+                const storeProducts = state.products.filter((p) => p.storeId === s.id && !p.isArchived);
+                const activeListingsCount = storeProducts.filter((p) => p.isActive).length;
+                const pendingOrdersCount = state.sellerOrders.filter(
+                  (o) => o.storeId === s.id && o.status === 'reserved'
+                ).length;
+                const isPrimaryAdmin =
+                  owner?.role === 'super_admin' || s.ownerId === admin.id;
+                const isRevoked = s.approvalStatus === 'revoked';
+                const sellerTypeLabel =
+                  s.sellerModel === 'founder'
+                    ? 'Founder'
+                    : actRec?.isExempt && actRec.exemptionReason?.includes('Manual')
+                      ? 'Manual Store'
+                      : 'Retail Seller';
+                const activationLabel =
+                  actRec?.activationStatus ?? (s.sellerModel === 'founder' ? 'founder' : 'unknown');
+                const isConfirming = confirmRemoveStoreId === s.id;
+
+                return (
+                  <Card key={s.id} className="p-4 space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-display text-sm font-bold text-[#F5F5F5]">
+                            {s.name}
+                          </p>
+                          <Badge variant={isRevoked ? 'danger' : 'success'}>
+                            {isRevoked ? 'revoked' : s.approvalStatus}
+                          </Badge>
+                          <Badge variant="gold">{sellerTypeLabel}</Badge>
+                          {isPrimaryAdmin && <Badge variant="neutral">Primary Super Admin</Badge>}
+                        </div>
+                        <p className="text-xs text-[#9CA3AF]">
+                          Seller:{' '}
+                          <strong className="text-[#F5F5F5]">
+                            {owner?.displayName ?? s.ownerId}
+                          </strong>{' '}
+                          ({owner?.campusEmail ?? s.ownerId}) • Room: {s.roomNumber}
+                        </p>
+                        <p className="text-xs text-[#9CA3AF]">
+                          Activation: <strong className="text-[#D4AF37]">{activationLabel}</strong>{' '}
+                          • Active listings:{' '}
+                          <strong className="text-[#F5F5F5]">
+                            {activeListingsCount} / {storeProducts.length}
+                          </strong>
+                          {pendingOrdersCount > 0
+                            ? ` • Pending reserved orders: ${pendingOrdersCount}`
+                            : ''}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isRevoked ? (
+                          <Button
+                            variant="success"
+                            size="sm"
+                            onClick={async () => {
+                              try {
+                                if (isSupabaseConfigured) {
+                                  const { error } = await adminReactivateSellerInSupabase(
+                                    s.id,
+                                    'Reactivated via Seller Management'
+                                  );
+                                  if (error) {
+                                    onToast(`Reactivation failed: ${error}`);
+                                    return;
+                                  }
+                                }
+                                engine.adminReactivateSeller(
+                                  admin.id,
+                                  s.id,
+                                  'Reactivated via Seller Management'
+                                );
+                                onRefresh();
+                                onToast(`Reactivated seller ${owner?.displayName ?? s.name}`);
+                              } catch (err) {
+                                onToast(err instanceof Error ? err.message : 'Reactivation failed');
+                              }
+                            }}
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Reactivate Seller
+                          </Button>
+                        ) : !isPrimaryAdmin ? (
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            onClick={() => {
+                              setConfirmRemoveStoreId(isConfirming ? null : s.id);
+                              setRemoveSellerReason('');
+                            }}
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                            Remove Seller
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {isConfirming && (
+                      <div className="space-y-2.5 rounded-xl border border-red-500/30 bg-red-950/20 p-3">
+                        <p className="text-xs font-semibold text-red-300">
+                          Confirm Seller Removal for {s.name} ({owner?.displayName ?? s.ownerId})
+                        </p>
+                        <p className="text-[11px] text-[#9CA3AF]">
+                          This will convert the user to a normal student_buyer, revoke Seller Portal
+                          access, deactivate the store, unpublish {activeListingsCount} active
+                          listing(s), and cancel {pendingOrdersCount} pending order(s). Historical
+                          orders, inventory, and financial records are preserved.
+                        </p>
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                          <input
+                            value={removeSellerReason}
+                            onChange={(e) => setRemoveSellerReason(e.target.value)}
+                            placeholder="Removal reason (optional)"
+                            className="h-8 flex-1 rounded-lg border border-white/10 bg-[#0B0B0D] px-2.5 text-xs text-[#F5F5F5]"
+                          />
+                          <div className="flex gap-2">
+                            <Button
+                              variant="danger"
+                              size="sm"
+                              onClick={async () => {
+                                try {
+                                  const reason =
+                                    removeSellerReason.trim() || 'Removed by Super Admin';
+                                  if (isSupabaseConfigured) {
+                                    const { error } = await adminRemoveSellerInSupabase(
+                                      s.id,
+                                      reason
+                                    );
+                                    if (error) {
+                                      onToast(`Remove seller failed: ${error}`);
+                                      return;
+                                    }
+                                  }
+                                  engine.adminRemoveSeller(admin.id, s.id, reason);
+                                  setConfirmRemoveStoreId(null);
+                                  setRemoveSellerReason('');
+                                  onRefresh();
+                                  onToast(
+                                    `Removed ${owner?.displayName ?? s.name} as seller; converted to student_buyer`
+                                  );
+                                } catch (err) {
+                                  onToast(
+                                    err instanceof Error ? err.message : 'Remove seller failed'
+                                  );
+                                }
+                              }}
+                            >
+                              Confirm Remove Seller
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => {
+                                setConfirmRemoveStoreId(null);
+                                setRemoveSellerReason('');
+                              }}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </Card>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

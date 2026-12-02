@@ -712,6 +712,35 @@ export async function uploadProductImageInSupabase(
   return { url: data.publicUrl, error: null };
 }
 
+export async function adminRemoveSellerInSupabase(
+  storeId: string,
+  reason?: string
+): Promise<{ cancelledOrders: number; unpublishedProducts: number; error: string | null }> {
+  if (!supabase) return { cancelledOrders: 0, unpublishedProducts: 0, error: 'Supabase not configured' };
+  const { data, error } = await supabase.rpc('rpc_admin_remove_seller', {
+    p_store_id: storeId,
+    p_reason: reason ?? 'Removed by Super Admin',
+  });
+  const payload = (data ?? {}) as { cancelled_orders?: number; unpublished_products?: number };
+  return {
+    cancelledOrders: payload.cancelled_orders ?? 0,
+    unpublishedProducts: payload.unpublished_products ?? 0,
+    error: error ? error.message : null,
+  };
+}
+
+export async function adminReactivateSellerInSupabase(
+  storeId: string,
+  reason?: string
+): Promise<{ error: string | null }> {
+  if (!supabase) return { error: 'Supabase not configured' };
+  const { error } = await supabase.rpc('rpc_admin_reactivate_seller', {
+    p_store_id: storeId,
+    p_reason: reason ?? 'Reactivated by Super Admin',
+  });
+  return { error: error ? error.message : null };
+}
+
 export async function sellerRecordCapitalOrWithdrawalInSupabase(params: {
   storeId: string;
   kind: 'capital_contribution' | 'owner_withdrawal' | 'balance_adjustment';

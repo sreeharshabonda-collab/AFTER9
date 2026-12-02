@@ -519,11 +519,14 @@ export function App() {
     activeUser && !activeUser.isSuspended && activeUser.role !== 'super_admin'
   );
   const ownedStore = activeUser
-    ? state.stores.find((s) => s.ownerId === activeUser.id) ?? null
+    ? state.stores.find((s) => s.ownerId === activeUser.id && s.approvalStatus === 'approved') ?? null
     : null;
   const isSellerAccount = Boolean(
     activeUser &&
-      (activeUser.role === 'business_seller' || activeUser.role === 'founder' || ownedStore)
+      ownedStore &&
+      (activeUser.role === 'business_seller' ||
+        activeUser.role === 'founder' ||
+        activeUser.role === 'super_admin')
   );
   const cart = activeUser ? engine.getCart(activeUser.id) : [];
   const visibleOrders = activeUser ? engine.getOrdersForActor(activeUser.id) : [];

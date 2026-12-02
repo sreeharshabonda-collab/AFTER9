@@ -3686,6 +3686,194 @@ export class MarketplaceEngine {
     return store;
   }
 
+  public adminRemoveSeller(
+    adminId: string,
+    storeId: string,
+    reason = 'Removed by Super Admin'
+  ): { storeId: string; ownerId: string; cancelledOrders: number; unpublishedProducts: number } {
+    this.assertSuperAdmin(adminId);
+    const store = this.state.stores.find((s) => s.id === storeId);
+    if (!store) throw new Error('Store not found');
+    const owner = this.state.users[store.ownerId];
+    if (!owner) throw new Error('Store owner profile not found');
+    if (owner.role === 'super_admin' || store.ownerId === adminId) {
+      throw new Error('Primary Super Admin cannot be removed via Seller Management');
+    }
+
+    const nowMs = Date.now();
+    const cleanReason = reason.trim() || 'Removed by Super Admin';
+    let cancelledOrders = 0;
+
+    for (const so of this.state.sellerOrders) {
+      if (so.storeId === storeId && so.status === 'reserved') {
+        for (const item of so.items) {
+          const prod = this.state.products.find((p) => p.id === item.productId);
+          if (prod) {
+            prod.reservedStock = Math.max(0, prod.reservedStock - item.quantity);
+          }
+          this.state.inventoryMovements.unshift({
+            id: `mov-rel-${nowMs}-${item.productId}`,
+            productId: item.productId,
+            storeId,
+            movementType: 'release',
+            quantityDelta: item.quantity,
+            referenceType: 'seller_orders',
+            referenceId: so.id,
+            actorId: adminId,
+            notes: `Order cancelled due to seller removal: ${cleanReason}`,
+            createdAtMs: nowMs,
+          });
+        }
+        so.status = 'cancelled';
+        so.cancelledAtMs = nowMs;
+        this.state.notifications.unshift({
+          id: `notif-so-cancel-${nowMs}-${so.id}`,
+          userId: so.customerId,
+          sellerOrderId: so.id,
+          kind: 'order_cancelled',
+          title: 'Order Cancelled',
+          body: `Your pending order from ${store.name} was cancelled because the store was deactivated.`,
+          isRead: false,
+          createdAtMs: nowMs,
+        });
+        cancelledOrders += 1;
+      }
+    }
+
+    store.approvalStatus = 'revoked';
+    store.isOpen = false;
+
+    let unpublishedProducts = 0;
+    for (const prod of this.state.products) {
+      if (prod.storeId === storeId && prod.isActive) {
+        prod.isActive = false;
+        unpublishedProducts += 1;
+      }
+    }
+
+    owner.role = 'student_buyer';
+    owner.ownedStoreId = undefined;
+
+    for (const rec of this.state.sellerActivationRecords) {
+      if (
+        rec.applicantId === owner.id &&
+        (rec.activationStatus === 'activated' ||
+          rec.activationStatus === 'exempt' ||
+          rec.activationStatus === 'pending_verification' ||
+          rec.activationStatus === 'pending_payment')
+      ) {
+        rec.activationStatus = 'rejected';
+        rec.isExempt = false;
+        rec.exemptionReason = cleanReason;
+      }
+    }
+
+    for (const app of this.state.sellerApplications) {
+      if (app.applicantId === owner.id && (app.status === 'approved' || app.status === 'pending')) {
+        app.status = 'suspended';
+        app.reviewedBy = adminId;
+        app.reviewedAtMs = nowMs;
+      }
+    }
+
+    this.state.notifications.unshift({
+      id: `notif-seller-rem-${nowMs}-${owner.id}`,
+      userId: owner.id,
+      sellerOrderId: storeId,
+      kind: 'approval_decision',
+      title: 'Seller Access Revoked',
+      body: `Your Seller Portal access for ${store.name} has been revoked by Super Admin. Reason: ${cleanReason}`,
+      isRead: false,
+      createdAtMs: nowMs,
+    });
+
+    this.state.auditLogs.unshift({
+      id: `aud-rem-${nowMs}-${storeId}`,
+      actorId: adminId,
+      action: 'seller_removed',
+      targetTable: 'stores',
+      targetId: storeId,
+      metadata: {
+        ownerId: owner.id,
+        cancelledOrders,
+        unpublishedProducts,
+        reason: cleanReason,
+      },
+      createdAtMs: nowMs,
+    });
+
+    this.saveToStorage();
+    return { storeId, ownerId: owner.id, cancelledOrders, unpublishedProducts };
+  }
+
+  public adminReactivateSeller(
+    adminId: string,
+    storeId: string,
+    reason = 'Reactivated by Super Admin'
+  ): Store {
+    this.assertSuperAdmin(adminId);
+    const store = this.state.stores.find((s) => s.id === storeId);
+    if (!store) throw new Error('Store not found');
+    const owner = this.state.users[store.ownerId];
+    if (!owner || owner.isSuspended) {
+      throw new Error('Cannot reactivate a suspended or missing account');
+    }
+
+    const nowMs = Date.now();
+    const cleanReason = reason.trim() || 'Reactivated by Super Admin';
+    store.approvalStatus = 'approved';
+    store.isOpen = true;
+
+    if (owner.role !== 'super_admin') {
+      owner.role = store.sellerModel === 'founder' ? 'founder' : 'business_seller';
+    }
+    owner.ownedStoreId = store.id;
+
+    this.ensureManualStoreOwnerActivationExemption(adminId, owner.id, nowMs);
+    for (const rec of this.state.sellerActivationRecords) {
+      if (rec.applicantId === owner.id && rec.activationStatus !== 'activated') {
+        rec.activationStatus = 'exempt';
+        rec.isExempt = true;
+        rec.exemptionReason = cleanReason;
+        rec.verifyingAdminId = adminId;
+        rec.verifiedAtMs = nowMs;
+        rec.activatedAtMs = nowMs;
+      }
+    }
+
+    for (const app of this.state.sellerApplications) {
+      if (app.applicantId === owner.id && app.status === 'suspended') {
+        app.status = 'approved';
+        app.reviewedBy = adminId;
+        app.reviewedAtMs = nowMs;
+      }
+    }
+
+    this.state.notifications.unshift({
+      id: `notif-seller-react-${nowMs}-${owner.id}`,
+      userId: owner.id,
+      sellerOrderId: storeId,
+      kind: 'approval_decision',
+      title: 'Seller Access Reactivated',
+      body: `Your Seller Portal access for ${store.name} has been reactivated by Super Admin.`,
+      isRead: false,
+      createdAtMs: nowMs,
+    });
+
+    this.state.auditLogs.unshift({
+      id: `aud-react-${nowMs}-${storeId}`,
+      actorId: adminId,
+      action: 'seller_reactivated',
+      targetTable: 'stores',
+      targetId: storeId,
+      metadata: { ownerId: owner.id, reason: cleanReason },
+      createdAtMs: nowMs,
+    });
+
+    this.saveToStorage();
+    return store;
+  }
+
   public suspendUser(adminId: string, userId: string, reason: string): UserProfile {
     this.assertSuperAdmin(adminId);
     const user = this.state.users[userId];
@@ -4007,7 +4195,7 @@ export class MarketplaceEngine {
       }
       const owner = this.state.users[rs.ownerId];
       if (owner) {
-        owner.ownedStoreId = rs.id;
+        owner.ownedStoreId = rs.approvalStatus === 'approved' ? rs.id : undefined;
       }
     }
     this.saveToStorage();

@@ -13,6 +13,7 @@ export type AdminDashboardTab =
   | 'overview'
   | 'approvals'
   | 'users'
+  | 'seller_management'
   | 'stores_products'
   | 'categories'
   | 'activation_fees'
