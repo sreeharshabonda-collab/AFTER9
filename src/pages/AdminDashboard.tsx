@@ -10,9 +10,13 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  adminCreateCategoryInSupabase,
   adminCreateStoreInSupabase,
   adminReviewSellerApplicationInSupabase,
+  adminSetEmergencyClosureInSupabase,
+  adminSetStoreCategoryInSupabase,
   adminSetUserSuspensionInSupabase,
+  adminToggleCategoryInSupabase,
   adminVerifyActivationPaymentInSupabase,
   isSupabaseConfigured,
 } from '../lib/supabase';
@@ -39,7 +43,7 @@ const ADMIN_TABS: { id: AdminDashboardTab; label: string }[] = [
   { id: 'categories', label: 'Categories' },
   { id: 'leaderboards', label: 'AFTER9 Champions' },
   { id: 'activation_fees', label: '₹49 Retail Fees' },
-  { id: 'onetime_fees', label: '₹19 One-Time Fees' },
+  { id: 'onetime_fees', label: 'Resale Fee Ledger (Free)' },
   { id: 'platform_finance', label: 'Platform Finance' },
   { id: 'casual_moderation', label: 'Resale Listings' },
   { id: 'complaints', label: 'Complaints' },
@@ -121,7 +125,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       } else if (req.category === 'activation_fee_verification') {
         if (decision === 'approved') {
           if (isSupabaseConfigured) {
-            const { error } = await adminVerifyActivationPaymentInSupabase(req.targetId);
+            const defaultCatIds = state.categories.filter((c) => c.isEnabled).slice(0, 1).map((c) => c.id);
+            const { error } = await adminVerifyActivationPaymentInSupabase(req.targetId, defaultCatIds);
             if (error) {
               onToast(`Activation failed: ${error}`);
               return;
@@ -434,7 +439,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         size="sm"
                         onClick={async () => {
                           if (isSupabaseConfigured) {
-                            const { error } = await adminVerifyActivationPaymentInSupabase(rec.id);
+                            const defaultCatIds = state.categories.filter((c) => c.isEnabled).slice(0, 1).map((c) => c.id);
+                            const { error } = await adminVerifyActivationPaymentInSupabase(rec.id, defaultCatIds);
                             if (error) {
                               onToast(`Activation failed: ${error}`);
                               return;
@@ -483,12 +489,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       )}
 
-      {/* 4. ₹19 ONE-TIME SELLER TRANSACTION FEES */}
+      {/* 4. ONE-TIME RESALE FEE LEDGER (FREE POLICY) */}
       {activeTab === 'onetime_fees' && (
         <div className="space-y-3">
           <Card className="p-4 text-xs text-[#9CA3AF]">
-            One-Time Seller Transaction Fee Ledger: ₹0 for sales below ₹500 • Fixed ₹19 for
-            completed sales of ₹500 or above.
+            One-Time Resale Policy: ₹0 platform fee on all completed one-time resale handovers.
           </Card>
           {state.oneTimeFeeRecords.length === 0 ? (
             <Card className="p-6 text-center text-xs text-[#9CA3AF]">
@@ -556,13 +561,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </p>
             </Card>
             <Card className="p-4">
-              <p className="text-[11px] text-[#9CA3AF]">One-Time ₹19 Fees Collected</p>
+              <p className="text-[11px] text-[#9CA3AF]">Resale Fees Collected (Free Policy)</p>
               <p className="mt-1 font-mono text-lg font-bold text-[#D4AF37]">
                 {formatInr(platformFinance.oneTimeFeesCollectedPaise)}
               </p>
             </Card>
             <Card className="p-4">
-              <p className="text-[11px] text-[#9CA3AF]">Pending ₹19 Fees</p>
+              <p className="text-[11px] text-[#9CA3AF]">Pending Resale Fees</p>
               <p className="mt-1 font-mono text-lg font-bold text-amber-300">
                 {formatInr(platformFinance.oneTimeFeesPendingPaise)}
               </p>
@@ -813,7 +818,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       key={c.id}
                       type="button"
-                      onClick={() => {
+                      onClick={async () => {
+                        if (isSupabaseConfigured) {
+                          const { error } = await adminSetStoreCategoryInSupabase({
+                            storeId: s.id,
+                            categoryId: c.id,
+                            assigned: !assigned,
+                          });
+                          if (error) {
+                            onToast(`Category update failed: ${error}`);
+                            return;
+                          }
+                        }
                         if (assigned) engine.removeCategoryFromStore(admin.id, s.id, c.id);
                         else engine.assignCategoryToStore(admin.id, s.id, c.id);
                         onRefresh();
@@ -845,9 +861,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="space-y-4">
           <Card className="p-4">
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
                 try {
+                  if (isSupabaseConfigured) {
+                    const { categoryId, error } = await adminCreateCategoryInSupabase({
+                      name: newCatName,
+                    });
+                    if (error || !categoryId) {
+                      onToast(`Category creation failed: ${error || 'Unknown error'}`);
+                      return;
+                    }
+                  }
                   engine.createCategory({ adminId: admin.id, name: newCatName });
                   setNewCatName('');
                   onRefresh();
@@ -880,7 +905,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <Button
                   variant={c.isEnabled ? 'secondary' : 'primary'}
                   size="sm"
-                  onClick={() => {
+                  onClick={async () => {
+                    if (isSupabaseConfigured) {
+                      const { error } = await adminToggleCategoryInSupabase({
+                        categoryId: c.id,
+                        isEnabled: !c.isEnabled,
+                      });
+                      if (error) {
+                        onToast(`Category toggle failed: ${error}`);
+                        return;
+                      }
+                    }
                     engine.toggleCategory(admin.id, c.id, !c.isEnabled);
                     onRefresh();
                   }}
@@ -986,13 +1021,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <Button
               variant={state.emergencyClosed ? 'success' : 'danger'}
               size="md"
-              onClick={() => {
-                engine.toggleEmergencyClosure(admin.id, !state.emergencyClosed, emergReason);
+              onClick={async () => {
+                const nextClosed = !state.emergencyClosed;
+                if (isSupabaseConfigured) {
+                  const { error } = await adminSetEmergencyClosureInSupabase({
+                    closed: nextClosed,
+                    reason: emergReason,
+                  });
+                  if (error) {
+                    onToast(`Emergency closure update failed: ${error}`);
+                    return;
+                  }
+                }
+                engine.toggleEmergencyClosure(admin.id, nextClosed, emergReason);
                 onRefresh();
                 onToast(
-                  state.emergencyClosed
-                    ? 'Marketplace reopened'
-                    : 'Emergency marketplace closure activated'
+                  nextClosed
+                    ? 'Emergency marketplace closure activated'
+                    : 'Marketplace reopened'
                 );
               }}
             >

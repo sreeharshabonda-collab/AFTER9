@@ -996,8 +996,12 @@ export class MarketplaceEngine {
   }
 
   private assertSellerActivated(sellerId: string) {
-    const rec = this.state.sellerActivationRecords.find((r) => r.applicantId === sellerId);
-    if (!rec || (rec.activationStatus !== 'activated' && rec.activationStatus !== 'exempt')) {
+    const isActivated = this.state.sellerActivationRecords.some(
+      (r) =>
+        r.applicantId === sellerId &&
+        (r.activationStatus === 'activated' || r.activationStatus === 'exempt')
+    );
+    if (!isActivated) {
       throw new Error('Seller activation (admin approval + ₹49 fee verification or exemption) is required');
     }
   }
@@ -3588,6 +3592,47 @@ export class MarketplaceEngine {
     return store;
   }
 
+  private ensureManualStoreOwnerActivationExemption(
+    adminId: string,
+    ownerId: string,
+    nowMs: number
+  ) {
+    const alreadyValid = this.state.sellerActivationRecords.some(
+      (r) =>
+        r.applicantId === ownerId &&
+        (r.activationStatus === 'activated' || r.activationStatus === 'exempt')
+    );
+    if (alreadyValid) return;
+
+    const existing = this.state.sellerActivationRecords.find((r) => r.applicantId === ownerId);
+    if (existing) {
+      existing.applicationStatus = 'approved';
+      existing.isExempt = true;
+      existing.exemptionReason = 'Manual Super Admin store authorization';
+      existing.activationStatus = 'exempt';
+      existing.verifyingAdminId = adminId;
+      existing.verifiedAtMs = nowMs;
+      existing.activatedAtMs = nowMs;
+      return;
+    }
+
+    this.state.sellerActivationRecords.unshift({
+      id: `act-manual-${nowMs}-${ownerId}`,
+      applicantId: ownerId,
+      sellerType: 'business_seller',
+      applicationStatus: 'approved',
+      activationFeePaise: 0,
+      isExempt: true,
+      exemptionReason: 'Manual Super Admin store authorization',
+      activationStatus: 'exempt',
+      verifyingAdminId: adminId,
+      verifiedAtMs: nowMs,
+      activatedAtMs: nowMs,
+      refundStatus: 'none',
+      createdAtMs: nowMs,
+    });
+  }
+
   public adminCreateStore(params: {
     adminId: string;
     name: string;
@@ -3623,6 +3668,7 @@ export class MarketplaceEngine {
     owner.ownedStoreId = store.id;
     owner.registrationStatus = 'approved';
     this.state.stores.push(store);
+    this.ensureManualStoreOwnerActivationExemption(params.adminId, params.ownerId, nowMs);
     this.saveToStorage();
     return store;
   }
@@ -3635,6 +3681,7 @@ export class MarketplaceEngine {
     store.ownerId = ownerId;
     owner.role = 'business_seller';
     owner.ownedStoreId = store.id;
+    this.ensureManualStoreOwnerActivationExemption(adminId, ownerId, Date.now());
     this.saveToStorage();
     return store;
   }
@@ -4074,6 +4121,7 @@ export class MarketplaceEngine {
     offlineSales?: MarketplaceState['offlineSales'];
     sellerExpenses?: MarketplaceState['sellerExpenses'];
     financialLedger?: MarketplaceState['financialLedger'];
+    offlineReceivables?: MarketplaceState['offlineReceivables'];
   }) {
     if (params.categories && params.categories.length > 0) {
       this.state.categories = params.categories;
@@ -4105,6 +4153,9 @@ export class MarketplaceEngine {
     }
     if (params.financialLedger) {
       this.state.financialLedger = params.financialLedger;
+    }
+    if (params.offlineReceivables) {
+      this.state.offlineReceivables = params.offlineReceivables;
     }
 
     // Rebuild approvalRequests from live seller applications & pending verifications

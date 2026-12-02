@@ -499,7 +499,7 @@ export interface BusinessPortfolioSummary {
   outstandingReceivablesPaise: number;
   currentPortfolioValuePaise: number;
   actualGainLossPaise: number;
-  simpleOverallRoiPct: number;
+  simpleOverallRoiPct: number | null;
   totalSalesRevenuePaise: number;
   realizedGrossProfitPaise: number | null;
   realizedNetProfitPaise: number | null;
@@ -511,13 +511,16 @@ export interface BusinessPortfolioSummary {
 export interface PortfolioSeriesPoint {
   timestampMs: number;
   dateLabel: string;
+  dateTimeLabel: string;
   investedCapitalPaise: number;
   portfolioValuePaise: number;
   inventoryValuePaise: number;
   cashAndBankPaise: number;
+  receivablesValuePaise: number;
   cumulativeSalesRevenuePaise: number;
   cumulativePurchaseExpenditurePaise: number;
   actualProfitLossPaise: number;
+  eventSummary?: string;
 }
 
 export interface ProductHoldingSummary {
@@ -590,7 +593,7 @@ export function computeBusinessPortfolio(params: {
   const simpleOverallRoiPct =
     investedCapitalPaise > 0
       ? Math.round((actualGainLossPaise / investedCapitalPaise) * 10000) / 100
-      : 0;
+      : null;
 
   // Expected profit from remaining unsold units (only where batch cost is known)
   const storeBatches = params.batches.filter(
@@ -657,14 +660,11 @@ export function buildPortfolioHistorySeries(params: {
     .filter((e) => e.storeId === params.store.id && e.occurredAtMs <= rangeEnd)
     .sort((a, b) => a.occurredAtMs - b.occurredAtMs);
 
-  const outstandingReceivablesPaise = params.receivables
-    .filter((r) => r.storeId === params.store.id)
-    .reduce((s, r) => s + Math.max(0, r.originalAmountPaise - r.amountReceivedPaise), 0);
-
   let cashAndBankPaise = params.store.openingCashPaise + params.store.openingUpiPaise;
   let investedCapitalPaise = params.store.openingCashPaise + params.store.openingUpiPaise;
   let withdrawalsPaise = 0;
   let inventoryValuePaise = 0;
+  let outstandingReceivablesPaise = 0;
   let cumulativeSalesRevenuePaise = 0;
   let cumulativePurchaseExpenditurePaise = 0;
 
@@ -674,32 +674,35 @@ export function buildPortfolioHistorySeries(params: {
     hour: params.timeframe === '1D' ? '2-digit' : undefined,
     minute: params.timeframe === '1D' ? '2-digit' : undefined,
   });
+  const fmtFull = new Intl.DateTimeFormat('en-IN', {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 
-  const makePoint = (ts: number): PortfolioSeriesPoint => {
+  const makePoint = (ts: number, eventSummary?: string): PortfolioSeriesPoint => {
     const portfolioValuePaise =
       cashAndBankPaise + inventoryValuePaise + outstandingReceivablesPaise;
     return {
       timestampMs: ts,
       dateLabel: fmt.format(new Date(ts)),
+      dateTimeLabel: fmtFull.format(new Date(ts)),
       investedCapitalPaise,
       portfolioValuePaise,
       inventoryValuePaise,
       cashAndBankPaise,
+      receivablesValuePaise: outstandingReceivablesPaise,
       cumulativeSalesRevenuePaise,
       cumulativePurchaseExpenditurePaise,
       actualProfitLossPaise: portfolioValuePaise + withdrawalsPaise - investedCapitalPaise,
+      eventSummary,
     };
   };
 
   const points: PortfolioSeriesPoint[] = [];
-  let pushedBaseline = false;
 
   for (const e of storeLedger) {
-    if (e.occurredAtMs >= rangeStart && !pushedBaseline) {
-      points.push(makePoint(Math.max(rangeStart, e.occurredAtMs - 1)));
-      pushedBaseline = true;
-    }
-
     switch (e.entryType) {
       case 'capital_contribution':
         investedCapitalPaise += e.amountPaise;
@@ -716,12 +719,20 @@ export function buildPortfolioHistorySeries(params: {
         break;
       case 'cash_receipt':
       case 'upi_receipt':
-      case 'receivable_collection':
         cashAndBankPaise += e.amountPaise;
         break;
+      case 'receivable_collection':
+        cashAndBankPaise += e.amountPaise;
+        outstandingReceivablesPaise = Math.max(0, outstandingReceivablesPaise - e.amountPaise);
+        break;
       case 'online_sale':
+        cumulativeSalesRevenuePaise += e.amountPaise;
+        break;
       case 'offline_sale':
         cumulativeSalesRevenuePaise += e.amountPaise;
+        if (e.paymentMethod === 'non_cash') {
+          outstandingReceivablesPaise += e.amountPaise;
+        }
         break;
       case 'cogs':
         inventoryValuePaise = Math.max(0, inventoryValuePaise - e.amountPaise);
@@ -745,17 +756,12 @@ export function buildPortfolioHistorySeries(params: {
     }
 
     if (e.occurredAtMs >= rangeStart) {
-      points.push(makePoint(e.occurredAtMs));
+      const label = e.entryType.replace(/_/g, ' ');
+      const inr = `₹${(e.amountPaise / 100).toFixed(2)}`;
+      points.push(makePoint(e.occurredAtMs, `${label} • ${inr}${e.notes ? ` (${e.notes})` : ''}`));
     }
   }
 
-  if (points.length === 0) {
-    points.push(makePoint(rangeStart || nowMs));
-  }
-  const latest = makePoint(rangeEnd);
-  if (points[points.length - 1].timestampMs < rangeEnd) {
-    points.push(latest);
-  }
   return points;
 }
 
@@ -809,8 +815,36 @@ export function computeProductHoldings(params: {
     }
 
     let cogsSoldPaise: number | null = null;
-    if (soldQty > 0 && avgPurchaseCostPaise !== null) {
-      cogsSoldPaise = soldQty * avgPurchaseCostPaise;
+    if (soldQty > 0 && prodBatches.length > 0) {
+      const sortedBatches = [...prodBatches].sort((a, b) => {
+        if (a.expiryDate && b.expiryDate && a.expiryDate !== b.expiryDate) {
+          return a.expiryDate.localeCompare(b.expiryDate);
+        }
+        if (a.expiryDate && !b.expiryDate) return -1;
+        if (!a.expiryDate && b.expiryDate) return 1;
+        return a.createdAtMs - b.createdAtMs;
+      });
+      let remainingToAccount = soldQty;
+      let historicalCogs = 0;
+      for (const b of sortedBatches) {
+        if (remainingToAccount <= 0) break;
+        const consumedFromBatch = Math.max(
+          0,
+          b.initialQty - b.remainingQty - b.damagedQty - b.expiredQty
+        );
+        const take = Math.min(remainingToAccount, consumedFromBatch);
+        if (take > 0) {
+          historicalCogs +=
+            b.initialQty > 0
+              ? Math.round((take * b.allocatedLandedCostPaise) / b.initialQty)
+              : take * b.unitCostPaise;
+          remainingToAccount -= take;
+        }
+      }
+      if (remainingToAccount > 0 && avgPurchaseCostPaise !== null) {
+        historicalCogs += remainingToAccount * avgPurchaseCostPaise;
+      }
+      cogsSoldPaise = historicalCogs;
     }
 
     const realizedGrossProfitPaise =

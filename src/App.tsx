@@ -66,7 +66,14 @@ function isPointNearRect(x: number, y: number, rect: DOMRect, margin = 36): bool
 export function App() {
   const engineRef = useRef<MarketplaceEngine | null>(null);
   if (!engineRef.current) {
-    engineRef.current = new MarketplaceEngine(undefined, true);
+    if (isSupabaseConfigured && typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem('ak_marketplace_phase7_v1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+    engineRef.current = new MarketplaceEngine(undefined, !isSupabaseConfigured);
     engineRef.current.runMaintenanceTick(Date.now());
   }
 
@@ -363,6 +370,21 @@ export function App() {
             referenceId: l.reference_id,
             notes: l.notes ?? undefined,
             occurredAtMs: new Date(l.occurred_at).getTime(),
+          })),
+          offlineReceivables: extraRes.offlineReceivables?.map((r) => ({
+            id: r.id,
+            storeId: r.store_id,
+            sellerId: r.seller_id,
+            customerIdentifier: r.customer_label,
+            offlineSaleId: r.offline_sale_id ?? undefined,
+            originalAmountPaise: r.original_amount_paise,
+            amountReceivedPaise: r.amount_received_paise,
+            status: r.status,
+            originalDate: r.created_at.slice(0, 10),
+            dueDate: r.due_date ?? undefined,
+            notes: r.notes ?? undefined,
+            createdAtMs: new Date(r.created_at).getTime(),
+            updatedAtMs: new Date(r.updated_at).getTime(),
           })),
         });
       }

@@ -238,4 +238,110 @@ describe('Mandatory Business Portfolio & Accounting Scenarios (1–8)', () => {
     expect(holding.realizedGrossProfitPaise).toBe(-20_000);
     expect(holding.realizedReturnPct).toBe(-20);
   });
+
+  it('reconciles historical graph receivables without double counting, returns N/A ROI at 0 capital, and uses FEFO batch COGS', () => {
+    const { engine, sellerId, storeId, productId } = createCleanStoreEngine();
+    const t0 = 1_700_200_000_000;
+
+    // 0. Zero invested capital => ROI is null (N/A) and no synthetic graph points
+    const zeroCapRes = engine.getBusinessPortfolio({ sellerId, storeId, nowMs: t0 });
+    expect(zeroCapRes.historySeries).toEqual([]);
+    const zeroCap = zeroCapRes.portfolio;
+    expect(zeroCap.investedCapitalPaise).toBe(0);
+    expect(zeroCap.simpleOverallRoiPct).toBeNull();
+
+    // 1. Invest ₹1,000 external capital
+    engine.recordCapitalOrWithdrawal({
+      sellerId,
+      storeId,
+      kind: 'capital_contribution',
+      paymentMethod: 'cash',
+      amountPaise: 100_000,
+      nowMs: t0 + 1000,
+    });
+
+    // 2. Batch 1: 5 units @ ₹10 (₹50)
+    engine.addStockBatch({
+      sellerId,
+      storeId,
+      productId,
+      individualUnits: 5,
+      totalCostPaise: 5_000,
+      fundingSource: 'business_funds',
+      purchaseDate: '2026-04-01',
+      batchNumber: 'B1',
+      nowMs: t0 + 2000,
+    });
+
+    // 3. Batch 2: 5 units @ ₹20 (₹100)
+    engine.addStockBatch({
+      sellerId,
+      storeId,
+      productId,
+      individualUnits: 5,
+      totalCostPaise: 10_000,
+      fundingSource: 'business_funds',
+      purchaseDate: '2026-04-02',
+      batchNumber: 'B2',
+      nowMs: t0 + 3000,
+    });
+
+    // 4. Credit sale (isPaid: false) of 5 units @ ₹30 = ₹150 (consumes Batch 1 @ ₹50 COGS, leaves Batch 2 @ ₹100)
+    engine.recordOfflineSale({
+      sellerId,
+      storeId,
+      productId,
+      quantity: 5,
+      unitPricePaise: 3_000,
+      paymentMethod: 'cash',
+      isPaid: false,
+      customerLabel: 'Credit Buyer',
+      nowMs: t0 + 4000,
+    });
+
+    // 5. Track credit receivable & partial repayment of ₹60 -> receivables drop from ₹150 to ₹90, cash rises by ₹60
+    const recv = engine.addOfflineReceivable({
+      sellerId,
+      storeId,
+      customerIdentifier: 'Credit Buyer',
+      originalDate: '2026-04-02',
+      originalAmountPaise: 15_000,
+      nowMs: t0 + 4000,
+    });
+    engine.recordReceivableRepayment({
+      sellerId,
+      storeId,
+      receivableId: recv.id,
+      amountPaise: 6_000,
+      paymentMethod: 'cash',
+      nowMs: t0 + 5000,
+    });
+
+    const { portfolio, historySeries, holdings } = engine.getBusinessPortfolio({
+      sellerId,
+      storeId,
+      timeframe: 'ALL',
+      nowMs: t0 + 6000,
+    });
+
+    // Cash: 100,000 - 5,000 - 10,000 + 6,000 = 91,000; Inventory: 10,000; Receivables: 9,000 => 110,000
+    expect(portfolio.currentPortfolioValuePaise).toBe(110_000);
+    expect(portfolio.investedCapitalPaise).toBe(100_000);
+    expect(portfolio.actualGainLossPaise).toBe(10_000);
+
+    // At t0+1000 (before credit sale), receivables in graph MUST be 0 (not 9,000)
+    const capPoint = historySeries.find((p) => p.timestampMs === t0 + 1000)!;
+    expect(capPoint.receivablesValuePaise).toBe(0);
+    expect(capPoint.portfolioValuePaise).toBe(100_000);
+
+    // Final point in graph must reconcile 1:1 with currentPortfolioValuePaise
+    const lastPoint = historySeries[historySeries.length - 1];
+    expect(lastPoint.portfolioValuePaise).toBe(portfolio.currentPortfolioValuePaise);
+    expect(lastPoint.receivablesValuePaise).toBe(9_000);
+
+    // Product holding COGS must reflect Batch 1 (₹50 = 5,000 paise), NOT blended average (₹75)
+    const holding = holdings.find((h) => h.productId === productId)!;
+    expect(holding.cogsSoldPaise).toBe(5_000);
+    expect(holding.realizedGrossProfitPaise).toBe(10_000);
+  });
 });

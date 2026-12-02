@@ -383,9 +383,11 @@ export async function sellerAddStockBatchInSupabase(params: {
   totalCostPaise: number;
   purchaseDate: string;
   expiryDate?: string;
-}): Promise<{ error: string | null }> {
-  if (!supabase) return { error: 'Supabase not configured' };
-  const { error } = await supabase.rpc('rpc_seller_add_stock_batch', {
+  paymentMethod?: 'cash' | 'upi_pickup' | 'non_cash';
+  isTestInventory?: boolean;
+}): Promise<{ batchId: string | null; error: string | null }> {
+  if (!supabase) return { batchId: null, error: 'Supabase not configured' };
+  const { data, error } = await supabase.rpc('rpc_seller_add_stock_batch', {
     p_store_id: params.storeId,
     p_product_id: params.productId,
     p_batch_label: params.batchLabel,
@@ -393,8 +395,14 @@ export async function sellerAddStockBatchInSupabase(params: {
     p_total_cost_paise: params.totalCostPaise,
     p_purchase_date: params.purchaseDate,
     p_expiry_date: params.expiryDate ?? null,
+    p_payment_method: params.paymentMethod ?? 'cash',
+    p_is_test_inventory: params.isTestInventory ?? false,
   });
-  return { error: error ? error.message : null };
+  if (error) return { batchId: null, error: error.message };
+  if (typeof data !== 'string' || !data) {
+    return { batchId: null, error: 'Stock batch was not created in database' };
+  }
+  return { batchId: data, error: null };
 }
 
 export async function sellerAdjustStockInSupabase(params: {
@@ -490,13 +498,22 @@ export async function adminReviewSellerApplicationInSupabase(params: {
 }
 
 export async function adminVerifyActivationPaymentInSupabase(
-  activationRecordId: string
-): Promise<{ error: string | null }> {
-  if (!supabase) return { error: 'Supabase not configured' };
-  const { error } = await supabase.rpc('rpc_admin_verify_activation_payment', {
+  activationRecordId: string,
+  categoryIds: string[]
+): Promise<{ storeId: string | null; error: string | null }> {
+  if (!supabase) return { storeId: null, error: 'Supabase not configured' };
+  if (categoryIds.length === 0) {
+    return { storeId: null, error: 'At least one enabled category is required' };
+  }
+  const { data, error } = await supabase.rpc('rpc_admin_verify_activation_payment', {
     p_activation_record_id: activationRecordId,
+    p_category_ids: categoryIds,
   });
-  return { error: error ? error.message : null };
+  if (error) return { storeId: null, error: error.message };
+  if (typeof data !== 'string' || !data) {
+    return { storeId: null, error: 'Store was not created or activated in database' };
+  }
+  return { storeId: data, error: null };
 }
 
 export async function adminCreateStoreInSupabase(params: {
@@ -504,18 +521,24 @@ export async function adminCreateStoreInSupabase(params: {
   ownerId: string;
   pickupRoom: string;
   sellerModel?: 'founder' | 'business_seller';
-  categoryIds?: string[];
+  categoryIds: string[];
 }): Promise<{ storeId: string | null; error: string | null }> {
   if (!supabase) return { storeId: null, error: 'Supabase not configured' };
+  if (params.categoryIds.length === 0) {
+    return { storeId: null, error: 'At least one enabled category is required' };
+  }
   const { data, error } = await supabase.rpc('rpc_admin_create_store', {
     p_name: params.name,
     p_owner_id: params.ownerId,
     p_pickup_room: params.pickupRoom,
     p_seller_model: params.sellerModel ?? 'business_seller',
-    p_category_ids: params.categoryIds ?? ['biscuits'],
+    p_category_ids: params.categoryIds,
   });
   if (error) return { storeId: null, error: error.message };
-  return { storeId: typeof data === 'string' ? data : null, error: null };
+  if (typeof data !== 'string' || !data) {
+    return { storeId: null, error: 'Store was not created in database' };
+  }
+  return { storeId: data, error: null };
 }
 
 export async function adminAssignStoreOwnerInSupabase(params: {
@@ -542,6 +565,95 @@ export async function adminSetUserSuspensionInSupabase(params: {
     p_reason: params.reason ?? null,
   });
   return { error: error ? error.message : null };
+}
+
+export async function adminCreateCategoryInSupabase(params: {
+  name: string;
+  slug?: string;
+}): Promise<{ categoryId: string | null; error: string | null }> {
+  if (!supabase) return { categoryId: null, error: 'Supabase not configured' };
+  const { data, error } = await supabase.rpc('rpc_admin_create_category', {
+    p_name: params.name,
+    p_slug: params.slug ?? null,
+  });
+  if (error) return { categoryId: null, error: error.message };
+  return { categoryId: typeof data === 'string' ? data : null, error: null };
+}
+
+export async function adminToggleCategoryInSupabase(params: {
+  categoryId: string;
+  isEnabled: boolean;
+}): Promise<{ error: string | null }> {
+  if (!supabase) return { error: 'Supabase not configured' };
+  const { error } = await supabase.rpc('rpc_admin_toggle_category', {
+    p_category_id: params.categoryId,
+    p_is_enabled: params.isEnabled,
+  });
+  return { error: error ? error.message : null };
+}
+
+export async function adminSetStoreCategoryInSupabase(params: {
+  storeId: string;
+  categoryId: string;
+  assigned: boolean;
+}): Promise<{ error: string | null }> {
+  if (!supabase) return { error: 'Supabase not configured' };
+  const { error } = await supabase.rpc('rpc_admin_set_store_category', {
+    p_store_id: params.storeId,
+    p_category_id: params.categoryId,
+    p_assigned: params.assigned,
+  });
+  return { error: error ? error.message : null };
+}
+
+export async function adminSetEmergencyClosureInSupabase(params: {
+  closed: boolean;
+  reason?: string;
+}): Promise<{ error: string | null }> {
+  if (!supabase) return { error: 'Supabase not configured' };
+  const { error } = await supabase.rpc('rpc_admin_set_emergency_closure', {
+    p_closed: params.closed,
+    p_reason: params.reason ?? null,
+  });
+  return { error: error ? error.message : null };
+}
+
+export async function sellerAddReceivableInSupabase(params: {
+  storeId: string;
+  customerIdentifier: string;
+  originalDate: string;
+  originalAmountPaise: number;
+  notes?: string;
+}): Promise<{ receivableId: string | null; error: string | null }> {
+  if (!supabase) return { receivableId: null, error: 'Supabase not configured' };
+  const { data, error } = await supabase.rpc('rpc_seller_add_receivable', {
+    p_store_id: params.storeId,
+    p_customer_identifier: params.customerIdentifier,
+    p_original_date: params.originalDate,
+    p_original_amount_paise: params.originalAmountPaise,
+    p_notes: params.notes ?? null,
+  });
+  if (error) return { receivableId: null, error: error.message };
+  return { receivableId: typeof data === 'string' ? data : null, error: null };
+}
+
+export async function sellerRecordReceivableRepaymentInSupabase(params: {
+  storeId: string;
+  receivableId: string;
+  amountPaise: number;
+  paymentMethod: 'cash' | 'upi_pickup';
+  notes?: string;
+}): Promise<{ repaymentId: string | null; error: string | null }> {
+  if (!supabase) return { repaymentId: null, error: 'Supabase not configured' };
+  const { data, error } = await supabase.rpc('rpc_seller_record_receivable_repayment', {
+    p_store_id: params.storeId,
+    p_receivable_id: params.receivableId,
+    p_amount_paise: params.amountPaise,
+    p_payment_method: params.paymentMethod,
+    p_notes: params.notes ?? null,
+  });
+  if (error) return { repaymentId: null, error: error.message };
+  return { repaymentId: typeof data === 'string' ? data : null, error: null };
 }
 
 export async function submitActivationPaymentInSupabase(params: {
@@ -600,9 +712,29 @@ export async function uploadProductImageInSupabase(
   return { url: data.publicUrl, error: null };
 }
 
+export async function sellerRecordCapitalOrWithdrawalInSupabase(params: {
+  storeId: string;
+  kind: 'capital_contribution' | 'owner_withdrawal' | 'balance_adjustment';
+  paymentMethod: 'cash' | 'upi_pickup';
+  amountPaise: number;
+  direction?: 'credit' | 'debit';
+  notes?: string;
+}): Promise<{ id: string | null; error: string | null }> {
+  if (!supabase) return { id: null, error: 'Supabase not configured' };
+  const { data, error } = await supabase.rpc('rpc_seller_record_capital_or_withdrawal', {
+    p_store_id: params.storeId,
+    p_kind: params.kind,
+    p_payment_method: params.paymentMethod,
+    p_amount_paise: params.amountPaise,
+    p_direction: params.direction ?? 'credit',
+    p_notes: params.notes ?? null,
+  });
+  return { id: (data as string) ?? null, error: error ? error.message : null };
+}
+
 export async function fetchSupabaseOnboardingAndCatalogData() {
   if (!supabase) return null;
-  const [cats, storeCats, apps, acts, batches, offSales, expenses, ledger] = await Promise.all([
+  const [cats, storeCats, apps, acts, batches, offSales, expenses, ledger, receivables] = await Promise.all([
     supabase.from('categories').select('id, name, icon_name, is_enabled'),
     supabase.from('store_categories').select('store_id, category_id'),
     supabase
@@ -631,6 +763,10 @@ export async function fetchSupabaseOnboardingAndCatalogData() {
       .from('financial_ledger')
       .select('id, store_id, seller_id, entry_type, payment_method, amount_paise, direction, reference_type, reference_id, notes, occurred_at')
       .order('occurred_at', { ascending: false }),
+    supabase
+      .from('offline_receivables')
+      .select('id, store_id, seller_id, customer_label, offline_sale_id, original_amount_paise, amount_received_paise, status, due_date, notes, created_at, updated_at')
+      .order('created_at', { ascending: false }),
   ]);
   return {
     categories: cats.error ? null : (cats.data ?? []),
@@ -641,6 +777,7 @@ export async function fetchSupabaseOnboardingAndCatalogData() {
     offlineSales: offSales.error ? null : (offSales.data ?? []),
     sellerExpenses: expenses.error ? null : (expenses.data ?? []),
     financialLedger: ledger.error ? null : (ledger.data ?? []),
+    offlineReceivables: receivables.error ? null : (receivables.data ?? []),
   };
 }
 

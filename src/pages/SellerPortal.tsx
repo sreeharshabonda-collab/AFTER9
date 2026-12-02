@@ -20,10 +20,13 @@ import { Badge } from '../components/ui/Badge';
 import {
   isSupabaseConfigured,
   sellerAddExpenseInSupabase,
+  sellerAddReceivableInSupabase,
   sellerAddStockBatchInSupabase,
   sellerAdjustStockInSupabase,
   sellerArchiveProductInSupabase,
+  sellerRecordCapitalOrWithdrawalInSupabase,
   sellerRecordOfflineSaleInSupabase,
+  sellerRecordReceivableRepaymentInSupabase,
   sellerUpdateStoreSettingsInSupabase,
   sellerUpsertProductInSupabase,
   uploadProductImageInSupabase,
@@ -320,17 +323,38 @@ export const SellerPortal: React.FC<SellerPortalProps> = ({
                 ...params,
               });
               if (isSupabaseConfigured) {
-                void sellerAddStockBatchInSupabase({
-                  storeId: store.id,
-                  productId: params.productId,
-                  batchLabel: batch.batchNumber,
-                  qty: batch.initialQty,
-                  totalCostPaise: batch.totalCostPaise,
-                  purchaseDate: batch.purchaseDate,
-                  expiryDate: batch.expiryDate,
-                }).then(({ error }) => {
+                const payMethod =
+                  (params as { paymentMethod?: 'cash' | 'upi_pickup' | 'non_cash' })
+                    .paymentMethod ?? 'cash';
+                const capPayMethod = payMethod === 'upi_pickup' ? 'upi_pickup' : 'cash';
+                const syncBatch = async () => {
+                  if (params.fundingSource === 'new_owner_capital' && batch.totalCostPaise > 0) {
+                    const capRes = await sellerRecordCapitalOrWithdrawalInSupabase({
+                      storeId: store.id,
+                      kind: 'capital_contribution',
+                      paymentMethod: capPayMethod,
+                      amountPaise: batch.totalCostPaise,
+                      direction: 'credit',
+                      notes: `Owner capital funded purchase (${batch.batchNumber})`,
+                    });
+                    if (capRes.error) {
+                      onToast(`Supabase capital sync error: ${capRes.error}`);
+                    }
+                  }
+                  const { error } = await sellerAddStockBatchInSupabase({
+                    storeId: store.id,
+                    productId: params.productId,
+                    batchLabel: batch.batchNumber,
+                    qty: batch.initialQty,
+                    totalCostPaise: batch.totalCostPaise,
+                    purchaseDate: batch.purchaseDate,
+                    expiryDate: batch.expiryDate,
+                    paymentMethod: payMethod,
+                    isTestInventory: false,
+                  });
                   if (error) onToast(`Supabase stock batch error: ${error}`);
-                });
+                };
+                void syncBatch();
               }
               onRefresh();
               onToast('Stock batch added');
@@ -413,6 +437,17 @@ export const SellerPortal: React.FC<SellerPortalProps> = ({
                 storeId: store.id,
                 ...params,
               });
+              if (isSupabaseConfigured) {
+                void sellerAddReceivableInSupabase({
+                  storeId: store.id,
+                  customerIdentifier: params.customerIdentifier,
+                  originalDate: params.originalDate,
+                  originalAmountPaise: params.originalAmountPaise,
+                  notes: params.notes,
+                }).then(({ error }) => {
+                  if (error) onToast(`Supabase receivable sync error: ${error}`);
+                });
+              }
               onRefresh();
               onToast('Receivable added');
               return null;
@@ -427,6 +462,17 @@ export const SellerPortal: React.FC<SellerPortalProps> = ({
                 storeId: store.id,
                 ...params,
               });
+              if (isSupabaseConfigured) {
+                void sellerRecordReceivableRepaymentInSupabase({
+                  storeId: store.id,
+                  receivableId: params.receivableId,
+                  amountPaise: params.amountPaise,
+                  paymentMethod: params.paymentMethod,
+                  notes: params.notes,
+                }).then(({ error }) => {
+                  if (error) onToast(`Supabase repayment sync error: ${error}`);
+                });
+              }
               onRefresh();
               onToast('Repayment recorded');
               return null;
@@ -490,6 +536,18 @@ export const SellerPortal: React.FC<SellerPortalProps> = ({
                 storeId: store.id,
                 ...params,
               });
+              if (isSupabaseConfigured) {
+                void sellerRecordCapitalOrWithdrawalInSupabase({
+                  storeId: store.id,
+                  kind: params.kind,
+                  paymentMethod: params.paymentMethod,
+                  amountPaise: params.amountPaise,
+                  direction: params.direction,
+                  notes: params.notes,
+                }).then(({ error }) => {
+                  if (error) onToast(`Supabase ledger sync error: ${error}`);
+                });
+              }
               onRefresh();
               onToast('Ledger entry recorded');
               return null;

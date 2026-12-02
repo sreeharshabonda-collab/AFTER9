@@ -15,9 +15,7 @@ import { formatInr } from '../../data/mockData';
 import {
   AccountingSummary,
   BusinessIntelligenceReport,
-  PortfolioTimeframe,
   ProductHoldingSummary,
-  buildPortfolioHistorySeries,
   computeBusinessPortfolio,
   computePeriodProfitLoss,
   computeProductHoldings,
@@ -90,8 +88,6 @@ const REPORT_LIST: { kind: ReportKind; label: string }[] = [
   { kind: 'monthly_summary', label: 'Monthly Summary' },
 ];
 
-const TIMEFRAMES: PortfolioTimeframe[] = ['1D', '1W', '1M', '3M', '6M', '1Y', 'ALL', 'CUSTOM'];
-
 export const SellerAccountsTab: React.FC<SellerAccountsTabProps> = ({
   store,
   products,
@@ -114,13 +110,6 @@ export const SellerAccountsTab: React.FC<SellerAccountsTabProps> = ({
   onRecordCapitalOrWithdrawal,
 }) => {
   const [sectionView, setSectionView] = useState<'portfolio' | 'pnl'>('portfolio');
-  const [timeframe, setTimeframe] = useState<PortfolioTimeframe>('ALL');
-  const [customStart, setCustomStart] = useState('');
-  const [customEnd, setCustomEnd] = useState('');
-  const [showOverlayMetric, setShowOverlayMetric] = useState<
-    'none' | 'revenue' | 'inventory' | 'profit' | 'cash'
-  >('none');
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [selectedHolding, setSelectedHolding] = useState<ProductHoldingSummary | null>(null);
   const [pnlGranularity, setPnlGranularity] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const [showSecondary, setShowSecondary] = useState(false);
@@ -156,20 +145,6 @@ export const SellerAccountsTab: React.FC<SellerAccountsTabProps> = ({
     [store, products, batches, ledger, receivables, sellerOrders, refunds]
   );
 
-  const historySeries = useMemo(
-    () =>
-      buildPortfolioHistorySeries({
-        store,
-        ledger,
-        batches,
-        receivables,
-        timeframe,
-        customStart,
-        customEnd,
-      }),
-    [store, ledger, batches, receivables, timeframe, customStart, customEnd]
-  );
-
   const holdings = useMemo(
     () =>
       computeProductHoldings({
@@ -201,46 +176,6 @@ export const SellerAccountsTab: React.FC<SellerAccountsTabProps> = ({
       : portfolio.actualGainLossPaise < 0
         ? 'text-red-400'
         : 'text-[#9CA3AF]';
-
-  const perfStroke =
-    portfolio.actualGainLossPaise > 0
-      ? '#22C55E'
-      : portfolio.actualGainLossPaise < 0
-        ? '#EF4444'
-        : '#9CA3AF';
-
-  // SVG chart coordinates
-  const chartW = 640;
-  const chartH = 200;
-  const padX = 16;
-  const padY = 18;
-  const allVals = historySeries.flatMap((p) => {
-    const vals = [p.investedCapitalPaise, p.portfolioValuePaise];
-    if (showOverlayMetric === 'revenue') vals.push(p.cumulativeSalesRevenuePaise);
-    if (showOverlayMetric === 'inventory') vals.push(p.inventoryValuePaise);
-    if (showOverlayMetric === 'profit') vals.push(p.actualProfitLossPaise);
-    if (showOverlayMetric === 'cash') vals.push(p.cashAndBankPaise);
-    return vals;
-  });
-  const minVal = Math.min(0, ...allVals);
-  const maxVal = Math.max(100, ...allVals);
-  const span = Math.max(1, maxVal - minVal);
-  const toX = (i: number) =>
-    historySeries.length <= 1
-      ? chartW / 2
-      : padX + (i / (historySeries.length - 1)) * (chartW - padX * 2);
-  const toY = (v: number) =>
-    chartH - padY - ((v - minVal) / span) * (chartH - padY * 2);
-
-  const buildPath = (getter: (p: (typeof historySeries)[number]) => number) =>
-    historySeries
-      .map((p, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)} ${toY(getter(p)).toFixed(1)}`)
-      .join(' ');
-
-  const activePoint =
-    hoverIdx !== null && historySeries[hoverIdx]
-      ? historySeries[hoverIdx]
-      : historySeries[historySeries.length - 1];
 
   const handleExpense = (e: React.FormEvent) => {
     e.preventDefault();
@@ -488,8 +423,9 @@ export const SellerAccountsTab: React.FC<SellerAccountsTabProps> = ({
         <Card className="p-4">
           <p className="text-[11px] text-[#9CA3AF]">Simple Overall ROI</p>
           <p className={`mt-1 font-mono text-xl font-bold ${gainColor}`}>
-            {portfolio.simpleOverallRoiPct > 0 ? '+' : ''}
-            {portfolio.simpleOverallRoiPct}%
+            {portfolio.simpleOverallRoiPct === null
+              ? 'N/A'
+              : `${portfolio.simpleOverallRoiPct > 0 ? '+' : ''}${portfolio.simpleOverallRoiPct}%`}
           </p>
           <p className="mt-0.5 text-[10px] text-[#9CA3AF]">Unsold stock stays an asset</p>
         </Card>
@@ -497,133 +433,29 @@ export const SellerAccountsTab: React.FC<SellerAccountsTabProps> = ({
 
       {sectionView === 'portfolio' ? (
         <>
-          {/* INTERACTIVE INVESTMENT VS PORTFOLIO GRAPH */}
-          <Card className="p-4 sm:p-5 space-y-4">
+          {/* PORTFOLIO TIMELINE TEMPORARILY DISABLED UNTIL RECONCILED */}
+          <Card className="p-4 sm:p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="flex items-center gap-2 font-display text-sm font-bold text-[#F5F5F5]">
-                  <TrendingUp className="h-4 w-4 text-[#D4AF37]" />
-                  Investment vs Current Portfolio Value
-                </h2>
-                {activePoint ? (
-                  <p className="mt-0.5 font-mono text-xs text-[#9CA3AF]">
-                    {activePoint.dateLabel} • Invested:{' '}
-                    <span className="text-[#D4AF37]">
-                      {formatInr(activePoint.investedCapitalPaise)}
-                    </span>{' '}
-                    • Portfolio:{' '}
-                    <span className={gainColor}>
-                      {formatInr(activePoint.portfolioValuePaise)}
-                    </span>
-                  </p>
-                ) : null}
-              </div>
-
-              <div className="flex flex-wrap gap-1">
-                {TIMEFRAMES.map((tf) => (
-                  <button
-                    key={tf}
-                    type="button"
-                    onClick={() => setTimeframe(tf)}
-                    className={`rounded-lg px-2 py-1 text-[11px] font-semibold cursor-pointer ${
-                      timeframe === tf
-                        ? 'bg-[#D4AF37] text-[#0B0B0D]'
-                        : 'bg-[#0B0B0D] text-[#9CA3AF] hover:text-white'
-                    }`}
-                  >
-                    {tf}
-                  </button>
-                ))}
-              </div>
+              <h2 className="flex items-center gap-2 font-display text-sm font-bold text-[#F5F5F5]">
+                <TrendingUp className="h-4 w-4 text-[#D4AF37]" />
+                Investment vs Current Portfolio Value
+              </h2>
+              <Badge variant="neutral">Timeline Temporarily Disabled</Badge>
             </div>
-
-            {timeframe === 'CUSTOM' && (
-              <div className="flex flex-wrap gap-2 text-xs">
-                <input
-                  type="date"
-                  value={customStart}
-                  onChange={(e) => setCustomStart(e.target.value)}
-                  className="h-8 rounded-lg border border-white/10 bg-[#0B0B0D] px-2 text-[#F5F5F5]"
-                />
-                <input
-                  type="date"
-                  value={customEnd}
-                  onChange={(e) => setCustomEnd(e.target.value)}
-                  className="h-8 rounded-lg border border-white/10 bg-[#0B0B0D] px-2 text-[#F5F5F5]"
-                />
-              </div>
-            )}
-
-            <div className="relative w-full overflow-hidden rounded-xl border border-white/[0.06] bg-[#0B0B0D] p-2">
-              <svg viewBox={`0 0 ${chartW} ${chartH}`} className="h-48 w-full">
-                {/* Gold line: Cumulative Invested Capital */}
-                <path
-                  d={buildPath((p) => p.investedCapitalPaise)}
-                  fill="none"
-                  stroke="#D4AF37"
-                  strokeWidth="2"
-                  strokeDasharray="4 4"
-                />
-                {/* Performance line: Portfolio Value */}
-                <path
-                  d={buildPath((p) => p.portfolioValuePaise)}
-                  fill="none"
-                  stroke={perfStroke}
-                  strokeWidth="2.5"
-                />
-                {/* Optional overlay metric */}
-                {showOverlayMetric !== 'none' && (
-                  <path
-                    d={buildPath((p) =>
-                      showOverlayMetric === 'revenue'
-                        ? p.cumulativeSalesRevenuePaise
-                        : showOverlayMetric === 'inventory'
-                          ? p.inventoryValuePaise
-                          : showOverlayMetric === 'profit'
-                            ? p.actualProfitLossPaise
-                            : p.cashAndBankPaise
-                    )}
-                    fill="none"
-                    stroke="#60A5FA"
-                    strokeWidth="1.75"
-                  />
-                )}
-                {historySeries.map((p, idx) => (
-                  <circle
-                    key={`${p.timestampMs}-${idx}`}
-                    cx={toX(idx)}
-                    cy={toY(p.portfolioValuePaise)}
-                    r={hoverIdx === idx ? 5 : 3}
-                    fill={perfStroke}
-                    className="cursor-pointer"
-                    onMouseEnter={() => setHoverIdx(idx)}
-                    onClick={() => setHoverIdx(idx)}
-                  />
-                ))}
-              </svg>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#9CA3AF]">
-              <div className="flex items-center gap-3">
-                <span className="flex items-center gap-1">
-                  <span className="inline-block h-0.5 w-4 bg-[#D4AF37]" /> Invested Capital
+            <div className="rounded-xl border border-white/[0.06] bg-[#0B0B0D] p-4 text-center space-y-1.5">
+              <p className="font-mono text-sm font-bold text-[#F5F5F5]">
+                Verified Current Portfolio Value: {formatInr(portfolio.currentPortfolioValuePaise)}
+              </p>
+              <p className="font-mono text-xs text-[#D4AF37]">
+                Invested Amount: {formatInr(portfolio.investedCapitalPaise)} • Overall P/L:{' '}
+                <span className={gainColor}>
+                  {portfolio.actualGainLossPaise > 0 ? '+' : ''}
+                  {formatInr(portfolio.actualGainLossPaise)}
                 </span>
-                <span className="flex items-center gap-1">
-                  <span className="inline-block h-0.5 w-4" style={{ backgroundColor: perfStroke }} />{' '}
-                  Portfolio Value
-                </span>
-              </div>
-              <select
-                value={showOverlayMetric}
-                onChange={(e) => setShowOverlayMetric(e.target.value as typeof showOverlayMetric)}
-                className="h-7 rounded-lg border border-white/10 bg-[#0B0B0D] px-2 text-[11px] text-[#F5F5F5]"
-              >
-                <option value="none">Overlay: None</option>
-                <option value="revenue">Overlay: Sales Revenue</option>
-                <option value="inventory">Overlay: Remaining Inventory</option>
-                <option value="profit">Overlay: Actual Profit/Loss</option>
-                <option value="cash">Overlay: Cash &amp; Bank</option>
-              </select>
+              </p>
+              <p className="text-xs text-[#9CA3AF]">
+                The historical portfolio chart is temporarily disabled. Asset breakdown, ledger, and P/L calculations remain active.
+              </p>
             </div>
           </Card>
 

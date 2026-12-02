@@ -88,7 +88,7 @@ export const OneTimeSellerDashboard: React.FC<OneTimeSellerDashboardProps> = ({
             Your Resale Workspace
           </h1>
           <p className="mt-0.5 text-xs text-[#9CA3AF]">
-            Free below ₹500 • Fixed ₹19 fee on completed sales of ₹500+ • Max 1 active listing
+            Free registration &amp; ₹0 platform fee on all one-time resale items • Max 1 active listing
           </p>
         </div>
         {!currentListing ? (
@@ -395,7 +395,7 @@ export const OneTimeSellerDashboard: React.FC<OneTimeSellerDashboardProps> = ({
       <Card className="p-5 space-y-3">
         <h2 className="flex items-center gap-2 font-display text-sm font-bold text-[#F5F5F5]">
           <Receipt className="h-4 w-4 text-[#D4AF37]" />
-          Completed Sales &amp; ₹19 Fee Status ({myFeeRecords.length})
+          Completed Resale Handovers ({myFeeRecords.length})
         </h2>
         {myFeeRecords.length === 0 ? (
           <p className="text-xs text-[#9CA3AF]">No completed resale transactions yet.</p>
@@ -434,7 +434,7 @@ export const OneTimeSellerDashboard: React.FC<OneTimeSellerDashboardProps> = ({
                   </Button>
                 ) : (
                   <Badge variant={f.feePaise === 0 || f.paymentStatus === 'verified' ? 'success' : 'warning'}>
-                    {f.feePaise === 0 ? 'Free (< ₹500)' : f.paymentStatus}
+                    {f.feePaise === 0 ? 'Free (₹0)' : f.paymentStatus}
                   </Badge>
                 )}
               </div>
