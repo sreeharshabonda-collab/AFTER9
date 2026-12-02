@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" class="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0B0B0D" />
+    <meta
+      name="description"
+      content="AFTER9 — Campus After Dark. Self-pickup campus marketplace with zero buyer fees and 8-minute instant stock reservations."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>AFTER9 — Campus After Dark.</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('ak_theme') === 'dark' ? 'dark' : 'light';
+          document.documentElement.classList.remove('dark', 'light');
+          document.documentElement.classList.add(t);
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-[#0B0B0D] text-[#F5F5F5] antialiased selection:bg-[#D4AF37]/30 selection:text-[#F5F5F5]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,195 @@
+@import "tailwindcss";
+
+@theme {
+  --color-obsidian: #0B0B0D;
+  --color-surface: #19191F;
+  --color-surface-elevated: #22222A;
+  --color-gold: #D4AF37;
+  --color-gold-soft: #E5C76B;
+  --color-ivory: #F5F5F5;
+  --color-muted: #9CA3AF;
+  --color-emerald: #22C55E;
+  --color-danger: #EF4444;
+  --color-warning: #F59E0B;
+
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Space Grotesk", "Plus Jakarta Sans", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    background-color: #0B0B0D;
+    color: #F5F5F5;
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: #0B0B0D;
+    color: #F5F5F5;
+    transition: background-color 200ms ease, color 200ms ease;
+  }
+
+  html.light,
+  html.light body {
+    background-color: #F7F6F2;
+    color: #111827;
+  }
+
+  /* Subtle gold focus ring for keyboard accessibility */
+  :focus-visible {
+    outline: 2px solid #D4AF37;
+    outline-offset: 2px;
+  }
+}
+
+/* ============================================================================
+   LIGHT MODE THEME OVERRIDES (Preserves exact layout & sharp contrast)
+   ============================================================================ */
+html.light .bg-\[\#0B0B0D\] {
+  background-color: #F7F6F2 !important;
+}
+html.light .bg-\[\#0B0B0D\]\/95 {
+  background-color: rgba(255, 255, 255, 0.96) !important;
+}
+html.light .bg-\[\#0B0B0D\]\/90 {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+}
+html.light .bg-\[\#0B0B0D\]\/75,
+html.light .bg-\[\#0B0B0D\]\/70,
+html.light .bg-\[\#0B0B0D\]\/60 {
+  background-color: #F3F4F6 !important;
+}
+html.light .bg-\[\#19191F\],
+html.light .bg-\[\#19191F\]\/95,
+html.light .bg-\[\#19191F\]\/90,
+html.light .bg-\[\#19191F\]\/80 {
+  background-color: #FFFFFF !important;
+  box-shadow: 0 2px 12px rgba(17, 24, 39, 0.05);
+}
+html.light .bg-\[\#22222A\] {
+  background-color: #F3F4F6 !important;
+}
+
+html.light .text-\[\#F5F5F5\] {
+  color: #111827 !important;
+}
+html.light .text-\[\#9CA3AF\] {
+  color: #4B5563 !important;
+}
+html.light .text-\[\#D4AF37\] {
+  color: #9A6F04 !important;
+}
+html.light .bg-\[\#D4AF37\] {
+  background-color: #D4AF37 !important;
+  color: #0B0B0D !important;
+}
+
+html.light .border-white\/\[0\.08\],
+html.light .border-white\/\[0\.07\],
+html.light .border-white\/\[0\.06\],
+html.light .border-white\/\[0\.05\],
+html.light .border-white\/10 {
+  border-color: rgba(17, 24, 39, 0.11) !important;
+}
+
+/* Ensure white text on dark/colored status badges & buttons remains readable */
+html.light .bg-zinc-950\/80,
+html.light .bg-zinc-900\/80,
+html.light .bg-zinc-900\/60,
+html.light .bg-zinc-900\/50 {
+  background-color: #FFFFFF !important;
+  border-color: rgba(17, 24, 39, 0.12) !important;
+}
+html.light .text-white {
+  color: #111827 !important;
+}
+html.light .text-zinc-400,
+html.light .text-zinc-500 {
+  color: #4B5563 !important;
+}
+html.light .text-zinc-200 {
+  color: #1F2937 !important;
+}
+html.light .border-zinc-800 {
+  border-color: rgba(17, 24, 39, 0.12) !important;
+}
+
+/* ============================================================================
+   REALISTIC PHYSICAL SHOP SHELVES (Right-Side Product Showcase)
+   ============================================================================ */
+.ak-shelf-bay {
+  position: relative;
+  border-radius: 1.5rem;
+  padding: 1.25rem 1rem 1.5rem;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(212, 175, 55, 0.11) 0%, transparent 65%),
+    linear-gradient(180deg, rgba(25, 25, 31, 0.95) 0%, rgba(15, 15, 19, 0.98) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 18px 40px -20px rgba(0, 0, 0, 0.8);
+}
+
+html.light .ak-shelf-bay {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(212, 175, 55, 0.14) 0%, transparent 65%),
+    linear-gradient(180deg, #FFFFFF 0%, #F4F1EA 100%);
+  border: 1px solid rgba(17, 24, 39, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 14px 32px -18px rgba(17, 24, 39, 0.15);
+}
+
+.ak-shelf-ledge {
+  height: 14px;
+  margin-top: -2px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #3B3224 0%, #241E16 55%, #16120D 100%);
+  border-top: 1px solid rgba(212, 175, 55, 0.45);
+  box-shadow:
+    0 10px 18px -4px rgba(0, 0, 0, 0.78),
+    inset 0 2px 3px rgba(255, 255, 255, 0.08);
+}
+
+html.light .ak-shelf-ledge {
+  background: linear-gradient(180deg, #E6D7BE 0%, #CEB995 58%, #B59C73 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 10px 18px -6px rgba(92, 69, 34, 0.32),
+    inset 0 1px 2px rgba(255, 255, 255, 0.65);
+}
+
+/* Custom subtle scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0B0B0D;
+}
+html.light ::-webkit-scrollbar-track {
+  background: #F7F6F2;
+}
+::-webkit-scrollbar-thumb {
+  background: #2A2A34;
+  border-radius: 9999px;
+}
+html.light ::-webkit-scrollbar-thumb {
+  background: #D1D5DB;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #D4AF37;
+}
+
+@keyframes pulse-gold {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(212, 175, 55, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(212, 175, 55, 0);
+  }
+}
+
+.animate-pulse-gold {
+  animation: pulse-gold 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
