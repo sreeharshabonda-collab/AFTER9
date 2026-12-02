@@ -25,6 +25,7 @@ import {
   confirmOrderInSupabase,
   fetchAllSupabaseProfiles,
   fetchMyPickupCodeInSupabase,
+  fetchSupabaseOnboardingAndCatalogData,
   fetchSupabasePaymentRecords,
   fetchSupabaseProducts,
   fetchSupabaseProfile,
@@ -152,11 +153,30 @@ export function App() {
   const syncLiveMarketplaceFromSupabase = useCallback(
     async (userId: string) => {
       if (!isSupabaseConfigured || !engineRef.current) return;
-      const [prodRes, ordRes, payRes] = await Promise.all([
+      const [storesRes, prodRes, ordRes, payRes, extraRes] = await Promise.all([
+        fetchSupabaseStores(),
         fetchSupabaseProducts(),
         fetchSupabaseSellerOrders(),
         fetchSupabasePaymentRecords(),
+        fetchSupabaseOnboardingAndCatalogData(),
       ]);
+
+      if (!storesRes.error && storesRes.stores.length > 0) {
+        engineRef.current.syncLiveStores(
+          storesRes.stores.map((s) => ({
+            id: s.id,
+            ownerId: s.owner_id,
+            name: s.name,
+            roomNumber: s.pickup_room,
+            operatingHours: s.operating_hours,
+            isOpen: s.is_open,
+            vacationMode: s.vacation_mode,
+            sellerModel: s.seller_model,
+            approvalStatus:
+              s.approval_status === 'pending_approval' ? 'pending' : s.approval_status,
+          }))
+        );
+      }
 
       const mappedOrders = !ordRes.error
         ? ordRes.orders.map((o) => ({
@@ -239,6 +259,112 @@ export function App() {
         } else {
           setLivePickupCodes({});
         }
+      }
+
+      if (extraRes) {
+        engineRef.current.syncLiveOnboardingAndSellerData({
+          categories: extraRes.categories?.map((c) => ({
+            id: c.id,
+            name: c.name,
+            iconName: c.icon_name,
+            isEnabled: c.is_enabled,
+            createdAtMs: Date.now(),
+          })),
+          storeCategories: extraRes.storeCategories?.map((sc) => ({
+            storeId: sc.store_id,
+            categoryId: sc.category_id,
+          })),
+          sellerApplications: extraRes.sellerApplications?.map((a) => ({
+            id: a.id,
+            applicantId: a.applicant_id,
+            storeName: a.store_name,
+            sellerModel: a.seller_model,
+            pickupRoom: a.pickup_room,
+            description: a.description,
+            status: a.status === 'pending_approval' ? 'pending' : a.status,
+            agreedPricingTerms: true,
+            createdAtMs: new Date(a.created_at).getTime(),
+          })),
+          sellerActivationRecords: extraRes.sellerActivationRecords?.map((r) => ({
+            id: r.id,
+            applicantId: r.applicant_id,
+            sellerType: r.seller_type,
+            applicationStatus: r.application_status,
+            activationFeePaise: r.activation_fee_paise,
+            isExempt: r.is_exempt,
+            exemptionReason: r.exemption_reason ?? undefined,
+            activationStatus: r.activation_status,
+            paymentMethod: r.payment_method ?? undefined,
+            transactionReference: r.transaction_reference ?? undefined,
+            paidAtMs: r.paid_at ? new Date(r.paid_at).getTime() : undefined,
+            verifiedAtMs: r.verified_at ? new Date(r.verified_at).getTime() : undefined,
+            verifyingAdminId: r.verifying_admin_id ?? undefined,
+            activatedAtMs: r.activated_at ? new Date(r.activated_at).getTime() : undefined,
+            refundStatus: 'none' as const,
+            createdAtMs: new Date(r.created_at).getTime(),
+          })),
+          inventoryBatches: extraRes.inventoryBatches?.map((b) => ({
+            id: b.id,
+            productId: b.product_id,
+            storeId: b.store_id,
+            batchNumber: b.batch_label,
+            purchaseDate: b.created_at.slice(0, 10),
+            expiryDate: b.expiry_date ?? undefined,
+            initialQty: b.initial_qty,
+            remainingQty: b.remaining_qty,
+            totalCostPaise: b.unit_cost_paise * b.initial_qty,
+            deliveryChargePaise: 0,
+            voucherDiscountPaise: 0,
+            otherExpensePaise: 0,
+            allocatedLandedCostPaise: b.unit_cost_paise * b.initial_qty,
+            unitCostPaise: b.unit_cost_paise,
+            damagedQty: 0,
+            expiredQty: 0,
+            isTestInventory: b.is_test_inventory,
+            createdAtMs: new Date(b.created_at).getTime(),
+          })),
+          offlineSales: extraRes.offlineSales?.map((s) => ({
+            id: s.id,
+            storeId: s.store_id,
+            sellerId: s.seller_id,
+            productId: s.product_id,
+            productNameSnapshot: s.product_name_snapshot,
+            quantity: s.quantity,
+            unitPricePaise: s.unit_price_paise,
+            totalPaise: s.total_paise,
+            cogsPaise: null,
+            paymentMethod: s.payment_method,
+            isPaid: s.is_paid,
+            customerLabel: s.customer_label ?? undefined,
+            notes: s.notes ?? undefined,
+            soldAtMs: new Date(s.sold_at).getTime(),
+          })),
+          sellerExpenses: extraRes.sellerExpenses?.map((e) => ({
+            id: e.id,
+            storeId: e.store_id,
+            sellerId: e.seller_id,
+            title: e.title,
+            category: e.category,
+            amountPaise: e.amount_paise,
+            paymentMethod: 'cash',
+            expenseDate: e.expense_date,
+            notes: e.notes ?? undefined,
+            createdAtMs: new Date(e.created_at).getTime(),
+          })),
+          financialLedger: extraRes.financialLedger?.map((l) => ({
+            id: l.id,
+            storeId: l.store_id,
+            sellerId: l.seller_id,
+            entryType: l.entry_type,
+            paymentMethod: l.payment_method,
+            amountPaise: l.amount_paise,
+            direction: l.direction,
+            referenceType: l.reference_type,
+            referenceId: l.reference_id,
+            notes: l.notes ?? undefined,
+            occurredAtMs: new Date(l.occurred_at).getTime(),
+          })),
+        });
       }
 
       refresh();
@@ -330,7 +456,6 @@ export function App() {
       setHasAuthSession(true);
       setAuthLoading(false);
       await syncLiveMarketplaceFromSupabase(user.id);
-      refresh();
       if (isNew) {
         showToast(`Welcome to AFTER9, ${user.displayName}!`);
       }
@@ -343,15 +468,25 @@ export function App() {
       void syncSession(session);
     });
     return () => unsubscribe();
-  }, [refresh, showToast, syncLiveMarketplaceFromSupabase]);
+  }, [showToast, syncLiveMarketplaceFromSupabase]);
 
-  // Poll live orders & stock from Supabase every 15s when authenticated
+  // Poll live orders & stock from Supabase every 15s while tab is visible, plus on focus
   useEffect(() => {
     if (!isSupabaseConfigured || !hasAuthSession || !activeUserId) return;
     const interval = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       void syncLiveMarketplaceFromSupabase(activeUserId);
     }, 15000);
-    return () => window.clearInterval(interval);
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        void syncLiveMarketplaceFromSupabase(activeUserId);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [hasAuthSession, activeUserId, syncLiveMarketplaceFromSupabase]);
 
   const engine = engineRef.current!;
@@ -667,6 +802,14 @@ export function App() {
     showToast('Demo state reset');
   };
 
+  const handleLiveRefresh = useCallback(() => {
+    if (isSupabaseConfigured && hasAuthSession && activeUserId) {
+      void syncLiveMarketplaceFromSupabase(activeUserId);
+    } else {
+      refresh();
+    }
+  }, [hasAuthSession, activeUserId, refresh, syncLiveMarketplaceFromSupabase]);
+
   const activeOrdersCount = useMemo(
     () => visibleOrders.filter((o) => o.status === 'reserved').length,
     [visibleOrders]
@@ -753,7 +896,7 @@ export function App() {
           <AdminDashboard
             engine={engine}
             admin={activeUser}
-            onRefresh={refresh}
+            onRefresh={handleLiveRefresh}
             onToast={showToast}
           />
         ) : isSellerPortalOpen && ownedStore ? (
@@ -761,7 +904,7 @@ export function App() {
             engine={engine}
             seller={activeUser}
             store={ownedStore}
-            onRefresh={refresh}
+            onRefresh={handleLiveRefresh}
             onToast={showToast}
             onCompleteOrder={handleCompleteOrder}
           />
@@ -799,7 +942,7 @@ export function App() {
               <ResalePage
                 engine={engine}
                 activeUser={activeUser}
-                onRefresh={refresh}
+                onRefresh={handleLiveRefresh}
                 onToast={showToast}
                 onSellItemClick={() => {
                   if (!activeUser.isSuspended) {
@@ -859,7 +1002,7 @@ export function App() {
                   setIsOneTimeDashboardOpen(false);
                   setIsAdminDashboardOpen(true);
                 }}
-                onRefresh={refresh}
+                onRefresh={handleLiveRefresh}
                 onToast={showToast}
                 onResetDemo={handleResetDemo}
               />

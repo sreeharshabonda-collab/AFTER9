@@ -17,6 +17,17 @@ import {
   UserProfile,
 } from '../types/marketplace';
 import { Badge } from '../components/ui/Badge';
+import {
+  isSupabaseConfigured,
+  sellerAddExpenseInSupabase,
+  sellerAddStockBatchInSupabase,
+  sellerAdjustStockInSupabase,
+  sellerArchiveProductInSupabase,
+  sellerRecordOfflineSaleInSupabase,
+  sellerUpdateStoreSettingsInSupabase,
+  sellerUpsertProductInSupabase,
+  uploadProductImageInSupabase,
+} from '../lib/supabase';
 import { SellerOverviewTab } from '../components/seller/SellerOverviewTab';
 import { SellerOrdersTab } from '../components/seller/SellerOrdersTab';
 import { SellerProductsTab } from '../components/seller/SellerProductsTab';
@@ -148,11 +159,24 @@ export const SellerPortal: React.FC<SellerPortalProps> = ({
           recentPayments={storePayments}
           onNavigateTab={setActiveTab}
           onToggleStoreOpen={() => {
+            const nextOpen = !store.isOpen;
             engine.updateStoreSettings({
               sellerId: seller.id,
               storeId: store.id,
-              isOpen: !store.isOpen,
+              isOpen: nextOpen,
             });
+            if (isSupabaseConfigured) {
+              void sellerUpdateStoreSettingsInSupabase({
+                storeId: store.id,
+                isOpen: nextOpen,
+                vacationMode: store.vacationMode,
+                operatingHours: store.operatingHours,
+                pickupRoom: store.roomNumber,
+                reopeningDate: store.reopeningDate,
+              }).then(({ error }) => {
+                if (error) onToast(`Supabase store sync error: ${error}`);
+              });
+            }
             onRefresh();
             onToast(store.isOpen ? 'Store closed for new orders' : 'Store is now open');
           }}
@@ -194,11 +218,27 @@ export const SellerPortal: React.FC<SellerPortalProps> = ({
           )}
           onUpsertProduct={(params) => {
             try {
-              engine.upsertSellerProduct({
+              const saved = engine.upsertSellerProduct({
                 sellerId: seller.id,
                 storeId: store.id,
                 ...params,
               });
+              if (isSupabaseConfigured) {
+                void sellerUpsertProductInSupabase({
+                  storeId: store.id,
+                  productId: saved.id,
+                  name: saved.name,
+                  description: saved.description,
+                  category: saved.category,
+                  packInfo: saved.packInfo,
+                  pricePaise: saved.pricePaise,
+                  lowStockThreshold: saved.lowStockThreshold,
+                  isActive: saved.isActive,
+                  imageSrc: saved.imageSrc,
+                }).then(({ error }) => {
+                  if (error) onToast(`Supabase product sync error: ${error}`);
+                });
+              }
               onRefresh();
               onToast('Product saved & published');
               return null;
@@ -209,6 +249,15 @@ export const SellerPortal: React.FC<SellerPortalProps> = ({
           onArchiveProduct={(productId) => {
             try {
               engine.archiveSellerProduct(seller.id, store.id, productId);
+              if (isSupabaseConfigured) {
+                void sellerArchiveProductInSupabase({
+                  storeId: store.id,
+                  productId,
+                  archived: true,
+                }).then(({ error }) => {
+                  if (error) onToast(`Supabase archive error: ${error}`);
+                });
+              }
               onRefresh();
               onToast('Product archived');
               return null;
@@ -219,6 +268,15 @@ export const SellerPortal: React.FC<SellerPortalProps> = ({
           onRestoreProduct={(productId) => {
             try {
               engine.restoreSellerProduct(seller.id, store.id, productId);
+              if (isSupabaseConfigured) {
+                void sellerArchiveProductInSupabase({
+                  storeId: store.id,
+                  productId,
+                  archived: false,
+                }).then(({ error }) => {
+                  if (error) onToast(`Supabase restore error: ${error}`);
+                });
+              }
               onRefresh();
               onToast('Product restored');
               return null;
@@ -241,6 +299,11 @@ export const SellerPortal: React.FC<SellerPortalProps> = ({
               return err instanceof Error ? err.message : 'Request failed';
             }
           }}
+          onUploadImage={
+            isSupabaseConfigured
+              ? (file) => uploadProductImageInSupabase(store.id, file)
+              : undefined
+          }
         />
       )}
 
@@ -251,11 +314,24 @@ export const SellerPortal: React.FC<SellerPortalProps> = ({
           movements={storeMovements}
           onAddBatch={(params) => {
             try {
-              engine.addStockBatch({
+              const batch = engine.addStockBatch({
                 sellerId: seller.id,
                 storeId: store.id,
                 ...params,
               });
+              if (isSupabaseConfigured) {
+                void sellerAddStockBatchInSupabase({
+                  storeId: store.id,
+                  productId: params.productId,
+                  batchLabel: batch.batchNumber,
+                  qty: batch.initialQty,
+                  totalCostPaise: batch.totalCostPaise,
+                  purchaseDate: batch.purchaseDate,
+                  expiryDate: batch.expiryDate,
+                }).then(({ error }) => {
+                  if (error) onToast(`Supabase stock batch error: ${error}`);
+                });
+              }
               onRefresh();
               onToast('Stock batch added');
               return null;
@@ -270,6 +346,17 @@ export const SellerPortal: React.FC<SellerPortalProps> = ({
                 storeId: store.id,
                 ...params,
               });
+              if (isSupabaseConfigured) {
+                void sellerAdjustStockInSupabase({
+                  storeId: store.id,
+                  productId: params.productId,
+                  movementType: params.adjustmentType,
+                  qtyDelta: params.quantityDelta,
+                  notes: params.notes,
+                }).then(({ error }) => {
+                  if (error) onToast(`Supabase stock adjustment error: ${error}`);
+                });
+              }
               onRefresh();
               onToast('Stock adjusted');
               return null;
@@ -288,11 +375,25 @@ export const SellerPortal: React.FC<SellerPortalProps> = ({
           receivables={storeReceivables}
           onRecordOfflineSale={(params) => {
             try {
-              engine.recordOfflineSale({
+              const sale = engine.recordOfflineSale({
                 sellerId: seller.id,
                 storeId: store.id,
                 ...params,
               });
+              if (isSupabaseConfigured) {
+                void sellerRecordOfflineSaleInSupabase({
+                  storeId: store.id,
+                  productId: params.productId,
+                  quantity: params.quantity,
+                  unitPricePaise: sale.unitPricePaise,
+                  paymentMethod: params.paymentMethod,
+                  isPaid: params.isPaid,
+                  customerLabel: params.customerLabel,
+                  notes: params.notes,
+                }).then(({ error }) => {
+                  if (error) onToast(`Supabase offline sale error: ${error}`);
+                });
+              }
               onRefresh();
               onToast('Offline sale recorded');
               return null;
@@ -362,6 +463,19 @@ export const SellerPortal: React.FC<SellerPortalProps> = ({
                 storeId: store.id,
                 ...params,
               });
+              if (isSupabaseConfigured) {
+                void sellerAddExpenseInSupabase({
+                  storeId: store.id,
+                  title: params.title,
+                  category: params.category,
+                  amountPaise: params.amountPaise,
+                  paymentMethod: params.paymentMethod,
+                  expenseDate: params.expenseDate,
+                  notes: params.notes,
+                }).then(({ error }) => {
+                  if (error) onToast(`Supabase expense error: ${error}`);
+                });
+              }
               onRefresh();
               onToast('Expense logged');
               return null;
@@ -391,11 +505,23 @@ export const SellerPortal: React.FC<SellerPortalProps> = ({
           store={store}
           applications={storeApps}
           onUpdateSettings={(patch) => {
-            engine.updateStoreSettings({
+            const updated = engine.updateStoreSettings({
               sellerId: seller.id,
               storeId: store.id,
               ...patch,
             });
+            if (isSupabaseConfigured) {
+              void sellerUpdateStoreSettingsInSupabase({
+                storeId: store.id,
+                isOpen: updated.isOpen,
+                vacationMode: updated.vacationMode,
+                operatingHours: updated.operatingHours,
+                pickupRoom: updated.roomNumber,
+                reopeningDate: updated.reopeningDate,
+              }).then(({ error }) => {
+                if (error) onToast(`Supabase store settings error: ${error}`);
+              });
+            }
             onRefresh();
             onToast('Store settings updated');
           }}

@@ -9,7 +9,13 @@ import {
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
-import { isSupabaseConfigured } from '../lib/supabase';
+import {
+  adminCreateStoreInSupabase,
+  adminReviewSellerApplicationInSupabase,
+  adminSetUserSuspensionInSupabase,
+  adminVerifyActivationPaymentInSupabase,
+  isSupabaseConfigured,
+} from '../lib/supabase';
 import { SuperAdminMfaCard } from '../components/auth/SuperAdminMfaCard';
 import { formatInr } from '../data/mockData';
 import { MarketplaceEngine } from '../services/marketplaceEngine';
@@ -79,7 +85,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     });
   }, [state.approvalRequests, catFilter, statusFilter, search]);
 
-  const handleApprovalAction = (
+  const handleApprovalAction = async (
     req: ApprovalRequest,
     decision: 'approved' | 'rejected' | 'changes_requested'
   ) => {
@@ -96,6 +102,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         req.category === 'business_seller_application' ||
         req.category === 'casual_seller_application'
       ) {
+        if (isSupabaseConfigured && (decision === 'approved' || decision === 'rejected')) {
+          const { error } = await adminReviewSellerApplicationInSupabase({
+            applicationId: req.targetId,
+            decision,
+          });
+          if (error) {
+            onToast(`Approval failed: ${error}`);
+            return;
+          }
+        }
         engine.reviewSellerApplication({
           adminId: admin.id,
           applicationId: req.targetId,
@@ -104,6 +120,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         });
       } else if (req.category === 'activation_fee_verification') {
         if (decision === 'approved') {
+          if (isSupabaseConfigured) {
+            const { error } = await adminVerifyActivationPaymentInSupabase(req.targetId);
+            if (error) {
+              onToast(`Activation failed: ${error}`);
+              return;
+            }
+          }
           engine.verifyActivationPayment({
             adminId: admin.id,
             activationRecordId: req.targetId,
@@ -409,7 +432,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <Button
                         variant="success"
                         size="sm"
-                        onClick={() => {
+                        onClick={async () => {
+                          if (isSupabaseConfigured) {
+                            const { error } = await adminVerifyActivationPaymentInSupabase(rec.id);
+                            if (error) {
+                              onToast(`Activation failed: ${error}`);
+                              return;
+                            }
+                          }
                           engine.verifyActivationPayment({
                             adminId: admin.id,
                             activationRecordId: rec.id,
@@ -650,11 +680,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <Button
                     variant={u.isSuspended ? 'success' : 'danger'}
                     size="sm"
-                    onClick={() => {
+                    onClick={async () => {
                       if (u.isSuspended) {
+                        if (isSupabaseConfigured) {
+                          const { error } = await adminSetUserSuspensionInSupabase({
+                            userId: u.id,
+                            suspended: false,
+                          });
+                          if (error) {
+                            onToast(`Reactivate failed: ${error}`);
+                            return;
+                          }
+                        }
                         engine.reactivateUser(admin.id, u.id);
                         onToast(`Reactivated ${u.displayName}`);
                       } else {
+                        if (isSupabaseConfigured) {
+                          const { error } = await adminSetUserSuspensionInSupabase({
+                            userId: u.id,
+                            suspended: true,
+                            reason: 'Suspended by Super Admin',
+                          });
+                          if (error) {
+                            onToast(`Suspend failed: ${error}`);
+                            return;
+                          }
+                        }
                         engine.suspendUser(admin.id, u.id, 'Suspended by Super Admin');
                         onToast(`Suspended ${u.displayName}`);
                       }
@@ -676,15 +727,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <Card className="p-4">
             <h3 className="text-sm font-bold text-[#F5F5F5] mb-3">Create New Retail Store</h3>
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
                 try {
+                  const ownerId = newStoreOwnerId || Object.values(state.users)[0]?.id;
+                  const categories = state.categories[0] ? [state.categories[0].id] : [];
+                  if (isSupabaseConfigured && ownerId) {
+                    const { error } = await adminCreateStoreInSupabase({
+                      name: newStoreName,
+                      ownerId,
+                      pickupRoom: newStoreRoom || 'Campus Pickup',
+                      categoryIds: categories,
+                    });
+                    if (error) {
+                      onToast(`Store creation failed: ${error}`);
+                      return;
+                    }
+                  }
                   engine.adminCreateStore({
                     adminId: admin.id,
                     name: newStoreName,
-                    ownerId: newStoreOwnerId || Object.values(state.users)[0]?.id,
+                    ownerId,
                     pickupLocationHint: newStoreRoom || 'Campus Pickup',
-                    assignedCategories: state.categories[0] ? [state.categories[0].id] : [],
+                    assignedCategories: categories,
                   });
                   setNewStoreName('');
                   setNewStoreRoom('');

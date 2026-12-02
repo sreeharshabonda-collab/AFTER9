@@ -4063,4 +4063,86 @@ export class MarketplaceEngine {
 
     this.saveToStorage();
   }
+
+  /** Syncs categories, applications, activation records, inventory batches, expenses & ledger from Supabase */
+  public syncLiveOnboardingAndSellerData(params: {
+    categories?: MarketplaceState['categories'];
+    storeCategories?: Array<{ storeId: string; categoryId: string }>;
+    sellerApplications?: MarketplaceState['sellerApplications'];
+    sellerActivationRecords?: MarketplaceState['sellerActivationRecords'];
+    inventoryBatches?: MarketplaceState['inventoryBatches'];
+    offlineSales?: MarketplaceState['offlineSales'];
+    sellerExpenses?: MarketplaceState['sellerExpenses'];
+    financialLedger?: MarketplaceState['financialLedger'];
+  }) {
+    if (params.categories && params.categories.length > 0) {
+      this.state.categories = params.categories;
+    }
+    if (params.storeCategories && params.storeCategories.length > 0) {
+      for (const store of this.state.stores) {
+        const assigned = params.storeCategories
+          .filter((sc) => sc.storeId === store.id)
+          .map((sc) => sc.categoryId);
+        if (assigned.length > 0) {
+          store.assignedCategories = assigned;
+        }
+      }
+    }
+    if (params.sellerApplications) {
+      this.state.sellerApplications = params.sellerApplications;
+    }
+    if (params.sellerActivationRecords) {
+      this.state.sellerActivationRecords = params.sellerActivationRecords;
+    }
+    if (params.inventoryBatches) {
+      this.state.inventoryBatches = params.inventoryBatches;
+    }
+    if (params.offlineSales) {
+      this.state.offlineSales = params.offlineSales;
+    }
+    if (params.sellerExpenses) {
+      this.state.sellerExpenses = params.sellerExpenses;
+    }
+    if (params.financialLedger) {
+      this.state.financialLedger = params.financialLedger;
+    }
+
+    // Rebuild approvalRequests from live seller applications & pending verifications
+    const derivedRequests: MarketplaceState['approvalRequests'] = [];
+    for (const app of this.state.sellerApplications) {
+      const applicant = this.state.users[app.applicantId];
+      derivedRequests.push({
+        id: `appreq-${app.id}`,
+        category: 'business_seller_application',
+        applicantId: app.applicantId,
+        targetId: app.id,
+        title: `Retail Seller Application: ${app.storeName}`,
+        summary: `${applicant?.displayName ?? app.storeName} • ${app.pickupRoom} • ${app.description || 'Retail seller'}`,
+        status: app.status,
+        history: [{ status: app.status, atMs: app.createdAtMs }],
+        createdAtMs: app.createdAtMs,
+      });
+    }
+    for (const rec of this.state.sellerActivationRecords) {
+      if (rec.activationStatus === 'pending_verification') {
+        const applicant = this.state.users[rec.applicantId];
+        derivedRequests.push({
+          id: `actreq-${rec.id}`,
+          category: 'activation_fee_verification',
+          applicantId: rec.applicantId,
+          targetId: rec.id,
+          title: 'Verify ₹49 Retail Seller Activation',
+          summary: `${applicant?.displayName ?? rec.applicantId} • ${rec.paymentMethod ?? 'upi_pickup'} • Ref: ${rec.transactionReference ?? '—'}`,
+          status: 'pending',
+          history: [{ status: 'pending', atMs: rec.paidAtMs ?? rec.createdAtMs }],
+          createdAtMs: rec.paidAtMs ?? rec.createdAtMs,
+        });
+      }
+    }
+    if (derivedRequests.length > 0 || params.sellerApplications || params.sellerActivationRecords) {
+      this.state.approvalRequests = derivedRequests;
+    }
+
+    this.saveToStorage();
+  }
 }

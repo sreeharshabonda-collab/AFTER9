@@ -35,6 +35,7 @@ interface SellerProductsTabProps {
   onArchiveProduct: (productId: string) => string | null;
   onRestoreProduct?: (productId: string) => string | null;
   onRequestCategoryExpansion?: (requestedCategoryName: string, reason: string) => string | null;
+  onUploadImage?: (file: File) => Promise<{ url: string | null; error: string | null }>;
 }
 
 type ProductFilter = 'all' | 'active' | 'out_of_stock' | 'low_stock' | 'hidden' | 'archived';
@@ -46,6 +47,7 @@ export const SellerProductsTab: React.FC<SellerProductsTabProps> = ({
   onArchiveProduct,
   onRestoreProduct,
   onRequestCategoryExpansion,
+  onUploadImage,
 }) => {
   const defaultCategory = assignedCategories[0]?.id || 'biscuits';
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -99,9 +101,19 @@ export const SellerProductsTab: React.FC<SellerProductsTabProps> = ({
     setShowForm(true);
   };
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (onUploadImage) {
+      setError(null);
+      const { url, error: uploadErr } = await onUploadImage(file);
+      if (uploadErr || !url) {
+        setError(uploadErr || 'Failed to upload product image');
+        return;
+      }
+      setImageSrc(url);
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {

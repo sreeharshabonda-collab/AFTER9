@@ -2,7 +2,13 @@ import React, { useState } from 'react';
 import { Bell, CheckCircle2, LogIn, LogOut, Repeat, RotateCcw, ShieldAlert, ShieldCheck, Store, UserCheck } from 'lucide-react';
 import { BRAND_CONFIG, SELLER_PLANS_COPY } from '../config/brand';
 import { formatInr } from '../data/mockData';
-import { isSupabaseConfigured, signInWithGoogle, signOutSupabase } from '../lib/supabase';
+import {
+  applyForSellerInSupabase,
+  isSupabaseConfigured,
+  signInWithGoogle,
+  signOutSupabase,
+  submitActivationPaymentInSupabase,
+} from '../lib/supabase';
 import { MarketplaceEngine } from '../services/marketplaceEngine';
 import { AppNotification, PaymentMethod, UserProfile } from '../types/marketplace';
 import { Card } from '../components/ui/Card';
@@ -56,10 +62,25 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
 
   const userList = Object.values(state.users);
 
-  const handleApplySeller = (e: React.FormEvent) => {
+  const handleApplySeller = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPlan) return;
     try {
+      if (isSupabaseConfigured && isAuthenticated) {
+        const { error: rpcErr } = await applyForSellerInSupabase({
+          sellerType: selectedPlan,
+          storeName: storeName || `${activeUser.displayName}`,
+          pickupRoom: pickupRoom || 'Campus Safe Pickup',
+          description:
+            selectedPlan === 'business_seller'
+              ? 'Retail seller application'
+              : 'One-time seller application',
+        });
+        if (rpcErr) {
+          setError(rpcErr);
+          return;
+        }
+      }
       engine.applyForSeller({
         applicantId: activeUser.id,
         sellerType: selectedPlan,
@@ -81,6 +102,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   };
 
   const canShowSellerPlans =
+    !ownedStore &&
     activeUser.registrationStatus === 'approved' &&
     (activeUser.role === 'student_buyer' || activeUser.role === 'casual_seller');
 
@@ -418,14 +440,28 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                 <Button
                   variant="primary"
                   size="sm"
-                  onClick={() => {
-                    engine.submitActivationPayment({
-                      applicantId: activeUser.id,
-                      paymentMethod: payMethod,
-                      transactionReference: txRef,
-                    });
-                    onRefresh();
-                    onToast('₹49 payment submitted for Super Admin verification');
+                  onClick={async () => {
+                    try {
+                      if (isSupabaseConfigured && isAuthenticated) {
+                        const { error: rpcErr } = await submitActivationPaymentInSupabase({
+                          paymentMethod: payMethod,
+                          transactionRef: txRef,
+                        });
+                        if (rpcErr) {
+                          setError(rpcErr);
+                          return;
+                        }
+                      }
+                      engine.submitActivationPayment({
+                        applicantId: activeUser.id,
+                        paymentMethod: payMethod,
+                        transactionReference: txRef,
+                      });
+                      onRefresh();
+                      onToast('₹49 payment submitted for Super Admin verification');
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Payment submission failed');
+                    }
                   }}
                 >
                   Submit ₹49
