@@ -117,7 +117,7 @@ export async function fetchAllSupabaseProfiles(): Promise<{
 }
 
 export interface SupabaseStoreRow {
-  id: 'biscuits-store' | 'maggi-store';
+  id: string;
   owner_id: string;
   name: string;
   room_number: string;
@@ -146,7 +146,7 @@ export async function fetchSupabaseStores(): Promise<{
 
 export interface SupabaseProductRow {
   id: string;
-  store_id: 'biscuits-store' | 'maggi-store';
+  store_id: string;
   name: string;
   pack_info: string;
   description: string | null;
@@ -184,7 +184,7 @@ export interface SupabaseOrderItemRow {
 export interface SupabaseSellerOrderRow {
   id: string;
   parent_order_id: string;
-  store_id: 'biscuits-store' | 'maggi-store';
+  store_id: string;
   seller_id: string;
   customer_id: string;
   status: 'reserved' | 'completed' | 'cancelled' | 'expired';
@@ -302,13 +302,24 @@ export async function completeSellerOrderInSupabase(params: {
   reference?: string;
 }): Promise<{ error: string | null }> {
   if (!supabase) return { error: 'Supabase not configured' };
-  const { error } = await supabase.rpc('rpc_complete_seller_order', {
+  const cleanPin = params.pickupCode.trim();
+  if (!/^\d{4}$/.test(cleanPin)) {
+    return { error: 'Pickup PIN must be a 4-digit number' };
+  }
+  const { data, error } = await supabase.rpc('rpc_complete_seller_order', {
     p_seller_order_id: params.sellerOrderId,
     p_payment_method: params.paymentMethod,
-    p_pickup_code: params.pickupCode.trim(),
+    p_pickup_code: cleanPin,
     p_reference: params.reference ?? null,
   });
-  return { error: error ? error.message : null };
+  if (error) return { error: error.message };
+  const res = data as { ok?: boolean; error?: string; attempt_count?: number } | null;
+  if (res && res.ok === false) {
+    return {
+      error: res.error || 'Incorrect 4-digit pickup code',
+    };
+  }
+  return { error: null };
 }
 
 export async function cancelSellerOrderInSupabase(sellerOrderId: string): Promise<{

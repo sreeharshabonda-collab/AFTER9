@@ -3937,6 +3937,26 @@ export class MarketplaceEngine {
         local.vacationMode = rs.vacationMode;
         local.sellerModel = rs.sellerModel;
         local.approvalStatus = rs.approvalStatus;
+      } else {
+        this.state.stores.push({
+          id: rs.id,
+          ownerId: rs.ownerId,
+          name: rs.name,
+          roomNumber: rs.roomNumber,
+          assignedCategories: [],
+          sellerModel: rs.sellerModel,
+          approvalStatus: rs.approvalStatus,
+          isOpen: rs.isOpen,
+          vacationMode: rs.vacationMode,
+          operatingHours: rs.operatingHours,
+          lowStockDefaultThreshold: 3,
+          notifyNewOrder: true,
+          notifyLowStock: true,
+          businessTimezone: 'Asia/Kolkata',
+          openingCashPaise: 0,
+          openingUpiPaise: 0,
+          description: '',
+        });
       }
       const owner = this.state.users[rs.ownerId];
       if (owner) {
@@ -3979,13 +3999,14 @@ export class MarketplaceEngine {
           local.isActive = rp.isActive;
           local.lowStockThreshold = rp.lowStockThreshold;
         } else {
+          const store = this.state.stores.find((s) => s.id === rp.storeId);
           this.state.products.push({
             id: rp.id,
             storeId: rp.storeId,
             name: rp.name,
             packInfo: rp.packInfo,
             description: rp.description,
-            category: rp.storeId === 'biscuits-store' ? 'biscuits' : 'maggi',
+            category: store?.assignedCategories[0] ?? 'general',
             pricePaise: rp.pricePaise,
             physicalStock: rp.physicalStock,
             reservedStock: rp.reservedStock,

@@ -332,4 +332,41 @@ describe('Biscuits Store Owner Access & Complete Order Flow', () => {
     const bourbonAfterCancel = engine.getState().products.find((p) => p.id === 'bourbon-100g')!;
     expect(bourbonAfterCancel.reservedStock).toBe(0);
   });
+
+  it('rejects missing verification record and invalid PIN formats while persisting attempt counts', () => {
+    const { engine, superAdminOwner, customerA } = setupSyncedEngine();
+    const now = 1_770_000_000_000;
+
+    engine.addToCart(customerA.id, 'bourbon-100g', 1);
+    const so = engine.confirmOrder({
+      customerId: customerA.id,
+      idempotencyKey: 'idem-missing-pv',
+      paymentMethod: 'cash',
+      nowMs: now,
+    }).sellerOrders[0];
+
+    // Wrong format PIN still increments attempt count
+    expect(() =>
+      engine.completeSellerOrder({
+        sellerId: superAdminOwner.id,
+        sellerOrderId: so.id,
+        paymentMethod: 'cash',
+        pickupCode: 'abc',
+        nowMs: now + 1000,
+      })
+    ).toThrow(/Incorrect 4-digit pickup code/i);
+    expect(engine.getState().pickupVerifications[so.id].attemptCount).toBe(1);
+
+    // Missing verification record is explicitly rejected
+    delete engine.getState().pickupVerifications[so.id];
+    expect(() =>
+      engine.completeSellerOrder({
+        sellerId: superAdminOwner.id,
+        sellerOrderId: so.id,
+        paymentMethod: 'cash',
+        pickupCode: '1234',
+        nowMs: now + 2000,
+      })
+    ).toThrow(/Pickup code already consumed/i);
+  });
 });

@@ -165,7 +165,7 @@ export function App() {
             storeId: o.store_id,
             sellerId: o.seller_id,
             customerId: o.customer_id,
-            storeName: o.stores?.name ?? (o.store_id === 'biscuits-store' ? 'Biscuits Store' : 'Maggi Store'),
+            storeName: o.stores?.name ?? o.store_id,
             roomNumber: o.stores?.room_number ?? '',
             items: (o.order_items ?? []).map((it) => ({
               productId: it.product_id,
