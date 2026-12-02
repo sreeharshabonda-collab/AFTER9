@@ -712,6 +712,46 @@ export async function uploadProductImageInSupabase(
   return { url: data.publicUrl, error: null };
 }
 
+export interface SupabaseChampionsRow {
+  display_name: string;
+  score: number;
+  is_me: boolean;
+}
+
+export interface SupabaseChampionsData {
+  communityContributors: SupabaseChampionsRow[];
+  topRetailSellers: SupabaseChampionsRow[];
+  topOneTimeSellers: SupabaseChampionsRow[];
+  popularProducts: { product_id: string; name: string; image_src: string; units_sold: number }[];
+}
+
+export async function fetchSupabaseChampionsLeaderboard(
+  period: 'weekly' | 'monthly' | 'all_time'
+): Promise<{ data: SupabaseChampionsData | null; error: string | null }> {
+  if (!supabase) return { data: null, error: 'Supabase not configured' };
+  const { data, error } = await supabase.rpc('rpc_get_champions_leaderboard', {
+    p_period: period,
+  });
+  if (error || !data) {
+    return { data: null, error: error ? error.message : 'No leaderboard data returned' };
+  }
+  const raw = data as {
+    community_contributors?: SupabaseChampionsRow[];
+    top_retail_sellers?: SupabaseChampionsRow[];
+    top_onetime_sellers?: SupabaseChampionsRow[];
+    popular_products?: SupabaseChampionsData['popularProducts'];
+  };
+  return {
+    data: {
+      communityContributors: raw.community_contributors ?? [],
+      topRetailSellers: raw.top_retail_sellers ?? [],
+      topOneTimeSellers: raw.top_onetime_sellers ?? [],
+      popularProducts: raw.popular_products ?? [],
+    },
+    error: null,
+  };
+}
+
 export async function adminRemoveSellerInSupabase(
   storeId: string,
   reason?: string
