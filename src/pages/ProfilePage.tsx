@@ -49,6 +49,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const [lbAlias, setLbAlias] = useState(activeUser.leaderboardAlias || '');
 
   const state = engine.getState();
+  const ownedStore = state.stores.find((s) => s.ownerId === activeUser.id) ?? null;
   const activationRec = state.sellerActivationRecords.find(
     (r) => r.applicantId === activeUser.id
   );
@@ -187,10 +188,10 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             >
               {activeUser.isSuspended ? 'Suspended' : 'Google Verified'}
             </Badge>
-            {activeUser.role === 'business_seller' && onOpenSellerPortal ? (
+            {(ownedStore || activeUser.role === 'business_seller') && onOpenSellerPortal ? (
               <Button variant="primary" size="sm" onClick={onOpenSellerPortal}>
                 <Store className="h-3.5 w-3.5" />
-                Retail Seller Portal
+                {ownedStore ? `Open ${ownedStore.name}` : 'Open Seller Portal'}
               </Button>
             ) : null}
             {!activeUser.isSuspended && activeUser.role !== 'super_admin' && onOpenOneTimeDashboard ? (

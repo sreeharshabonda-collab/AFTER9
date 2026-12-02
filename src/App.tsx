@@ -20,8 +20,16 @@ import {
 import { ShopHomePage } from './pages/ShopHomePage';
 import { LoginPage } from './pages/LoginPage';
 import {
+  cancelSellerOrderInSupabase,
+  completeSellerOrderInSupabase,
+  confirmOrderInSupabase,
   fetchAllSupabaseProfiles,
+  fetchMyPickupCodeInSupabase,
+  fetchSupabasePaymentRecords,
+  fetchSupabaseProducts,
   fetchSupabaseProfile,
+  fetchSupabaseSellerOrders,
+  fetchSupabaseStores,
   getSupabaseSession,
   isSupabaseConfigured,
   subscribeSupabaseAuth,
@@ -91,6 +99,7 @@ export function App() {
   const [isSellerPortalOpen, setIsSellerPortalOpen] = useState(false);
   const [isOneTimeDashboardOpen, setIsOneTimeDashboardOpen] = useState(false);
   const [isAdminDashboardOpen, setIsAdminDashboardOpen] = useState(false);
+  const [livePickupCodes, setLivePickupCodes] = useState<Record<string, string>>({});
   const [isMobileBagOpen, setIsMobileBagOpen] = useState(false);
   const [dropPulseKey, setDropPulseKey] = useState(0);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -139,6 +148,103 @@ export function App() {
     }, 3000);
     return () => window.clearInterval(interval);
   }, [refresh, showToast]);
+
+  const syncLiveMarketplaceFromSupabase = useCallback(
+    async (userId: string) => {
+      if (!isSupabaseConfigured || !engineRef.current) return;
+      const [prodRes, ordRes, payRes] = await Promise.all([
+        fetchSupabaseProducts(),
+        fetchSupabaseSellerOrders(),
+        fetchSupabasePaymentRecords(),
+      ]);
+
+      const mappedOrders = !ordRes.error
+        ? ordRes.orders.map((o) => ({
+            id: o.id,
+            parentOrderId: o.parent_order_id,
+            storeId: o.store_id,
+            sellerId: o.seller_id,
+            customerId: o.customer_id,
+            storeName: o.stores?.name ?? (o.store_id === 'biscuits-store' ? 'Biscuits Store' : 'Maggi Store'),
+            roomNumber: o.stores?.room_number ?? '',
+            items: (o.order_items ?? []).map((it) => ({
+              productId: it.product_id,
+              name: it.product_name_snapshot,
+              packInfo: it.pack_info_snapshot,
+              quantity: it.quantity,
+              unitPricePaise: it.unit_price_paise,
+              lineTotalPaise: it.line_total_paise,
+            })),
+            subtotalPaise: o.subtotal_paise,
+            buyerFeePaise: 0 as const,
+            paymentMethod: o.payment_method,
+            status: o.status,
+            reservedUntilMs: new Date(o.reserved_until).getTime(),
+            reminderSentAtMs: o.reminder_sent_at ? new Date(o.reminder_sent_at).getTime() : null,
+            completedAtMs: o.completed_at ? new Date(o.completed_at).getTime() : null,
+            cancelledAtMs: o.cancelled_at ? new Date(o.cancelled_at).getTime() : null,
+            expiredAtMs: o.expired_at ? new Date(o.expired_at).getTime() : null,
+            createdAtMs: new Date(o.created_at).getTime(),
+          }))
+        : undefined;
+
+      engineRef.current.syncLiveMarketplaceData({
+        products: !prodRes.error
+          ? prodRes.products.map((p) => ({
+              id: p.id,
+              storeId: p.store_id,
+              name: p.name,
+              packInfo: p.pack_info,
+              description: p.description ?? '',
+              pricePaise: p.price_paise,
+              physicalStock: p.physical_stock,
+              reservedStock: p.reserved_stock,
+              isActive: p.is_active,
+              imageSrc: p.image_url,
+              lowStockThreshold: p.low_stock_threshold,
+            }))
+          : undefined,
+        sellerOrders: mappedOrders,
+        paymentRecords: !payRes.error
+          ? payRes.payments.map((p) => ({
+              id: p.id,
+              sellerOrderId: p.seller_order_id,
+              sellerId: p.seller_id,
+              amountPaise: p.amount_paise,
+              paymentMethod: p.payment_method,
+              verificationStatus: p.verification_status,
+              transactionReference: p.transaction_reference ?? undefined,
+              cogsPaise: null,
+              completedAtMs: new Date(p.completed_at).getTime(),
+            }))
+          : undefined,
+      });
+
+      if (mappedOrders) {
+        const myActiveOrders = mappedOrders.filter(
+          (o) => o.customerId === userId && o.status === 'reserved'
+        );
+        if (myActiveOrders.length > 0) {
+          const pinEntries = await Promise.all(
+            myActiveOrders.map(async (o) => {
+              const res = await fetchMyPickupCodeInSupabase(o.id);
+              return res.code ? ([o.id, res.code] as const) : null;
+            })
+          );
+          const nextPins: Record<string, string> = {};
+          for (const entry of pinEntries) {
+            if (entry) nextPins[entry[0]] = entry[1];
+          }
+          setLivePickupCodes(nextPins);
+        } else {
+          setLivePickupCodes({});
+        }
+      }
+
+      refresh();
+    },
+    [refresh]
+  );
 
   // Supabase Google OAuth automatic customer registration & persistent profile sync
   useEffect(() => {
@@ -202,9 +308,28 @@ export function App() {
         }
       }
 
+      const { stores: remoteStores, error: storesErr } = await fetchSupabaseStores();
+      if (!storesErr && remoteStores.length > 0 && engineRef.current) {
+        engineRef.current.syncLiveStores(
+          remoteStores.map((s) => ({
+            id: s.id,
+            ownerId: s.owner_id,
+            name: s.name,
+            roomNumber: s.room_number,
+            operatingHours: s.operating_hours,
+            isOpen: s.is_open,
+            vacationMode: s.vacation_mode,
+            sellerModel: s.seller_model,
+            approvalStatus:
+              s.approval_status === 'pending_approval' ? 'pending' : s.approval_status,
+          }))
+        );
+      }
+
       setActiveUserId(user.id);
       setHasAuthSession(true);
       setAuthLoading(false);
+      await syncLiveMarketplaceFromSupabase(user.id);
       refresh();
       if (isNew) {
         showToast(`Welcome to AFTER9, ${user.displayName}!`);
@@ -218,7 +343,16 @@ export function App() {
       void syncSession(session);
     });
     return () => unsubscribe();
-  }, [refresh, showToast]);
+  }, [refresh, showToast, syncLiveMarketplaceFromSupabase]);
+
+  // Poll live orders & stock from Supabase every 15s when authenticated
+  useEffect(() => {
+    if (!isSupabaseConfigured || !hasAuthSession || !activeUserId) return;
+    const interval = window.setInterval(() => {
+      void syncLiveMarketplaceFromSupabase(activeUserId);
+    }, 15000);
+    return () => window.clearInterval(interval);
+  }, [hasAuthSession, activeUserId, syncLiveMarketplaceFromSupabase]);
 
   const engine = engineRef.current!;
   const state = engine.getState();
@@ -412,9 +546,29 @@ export function App() {
     refresh();
   };
 
-  const handleConfirmOrder = (paymentMethod: PaymentMethod) => {
+  const handleConfirmOrder = async (paymentMethod: PaymentMethod) => {
     try {
       const idempotencyKey = `idem-${activeUser.id}-${Date.now()}`;
+      if (isSupabaseConfigured && hasAuthSession) {
+        const currentCart = engine.getCart(activeUser.id);
+        const { error } = await confirmOrderInSupabase({
+          userId: activeUser.id,
+          cartItems: currentCart,
+          idempotencyKey,
+          paymentMethod,
+        });
+        if (error) {
+          showToast(error);
+          return;
+        }
+        engine.clearCart(activeUser.id);
+        setIsMobileBagOpen(false);
+        setActiveTab('orders');
+        await syncLiveMarketplaceFromSupabase(activeUser.id);
+        showToast('Reserved for 8 minutes! Check Orders for your 4-digit pickup PIN.');
+        return;
+      }
+
       const result = engine.confirmOrder({
         customerId: activeUser.id,
         idempotencyKey,
@@ -435,8 +589,18 @@ export function App() {
     }
   };
 
-  const handleCancelOrder = (sellerOrderId: string) => {
+  const handleCancelOrder = async (sellerOrderId: string) => {
     try {
+      if (isSupabaseConfigured && hasAuthSession) {
+        const { error } = await cancelSellerOrderInSupabase(sellerOrderId);
+        if (error) {
+          showToast(error);
+          return;
+        }
+        await syncLiveMarketplaceFromSupabase(activeUser.id);
+        showToast(`Order ${sellerOrderId} cancelled — stock released`);
+        return;
+      }
       engine.cancelSellerOrder({ actorId: activeUser.id, sellerOrderId });
       refresh();
       showToast(`Order ${sellerOrderId} cancelled — stock released`);
@@ -445,13 +609,28 @@ export function App() {
     }
   };
 
-  const handleCompleteOrder = (params: {
+  const handleCompleteOrder = async (params: {
     sellerOrderId: string;
     paymentMethod: PaymentMethod;
     pickupCode: string;
     reference?: string;
-  }): string | null => {
+  }): Promise<string | null> => {
     try {
+      if (isSupabaseConfigured && hasAuthSession) {
+        const { error } = await completeSellerOrderInSupabase({
+          sellerOrderId: params.sellerOrderId,
+          paymentMethod: params.paymentMethod,
+          pickupCode: params.pickupCode,
+          reference: params.reference,
+        });
+        if (error) {
+          return error;
+        }
+        await syncLiveMarketplaceFromSupabase(activeUser.id);
+        showToast(`Order ${params.sellerOrderId} completed!`);
+        return null;
+      }
+
       engine.completeSellerOrder({
         sellerId: activeUser.id,
         sellerOrderId: params.sellerOrderId,
@@ -469,6 +648,9 @@ export function App() {
   };
 
   const getPickupCode = (sellerOrderId: string): string | null => {
+    if (isSupabaseConfigured && hasAuthSession) {
+      return livePickupCodes[sellerOrderId] ?? null;
+    }
     try {
       return engine.getCustomerPickupCode(activeUser.id, sellerOrderId);
     } catch {
@@ -581,6 +763,7 @@ export function App() {
             store={ownedStore}
             onRefresh={refresh}
             onToast={showToast}
+            onCompleteOrder={handleCompleteOrder}
           />
         ) : isOneTimeDashboardOpen && isOneTimeSellerAccount ? (
           <OneTimeSellerDashboard
@@ -661,9 +844,21 @@ export function App() {
                   setIsAdminDashboardOpen(Boolean(switched && switched.role === 'super_admin'));
                   refresh();
                 }}
-                onOpenSellerPortal={() => setIsSellerPortalOpen(true)}
-                onOpenOneTimeDashboard={() => setIsOneTimeDashboardOpen(true)}
-                onOpenAdminDashboard={() => setIsAdminDashboardOpen(true)}
+                onOpenSellerPortal={() => {
+                  setIsAdminDashboardOpen(false);
+                  setIsOneTimeDashboardOpen(false);
+                  setIsSellerPortalOpen(true);
+                }}
+                onOpenOneTimeDashboard={() => {
+                  setIsAdminDashboardOpen(false);
+                  setIsSellerPortalOpen(false);
+                  setIsOneTimeDashboardOpen(true);
+                }}
+                onOpenAdminDashboard={() => {
+                  setIsSellerPortalOpen(false);
+                  setIsOneTimeDashboardOpen(false);
+                  setIsAdminDashboardOpen(true);
+                }}
                 onRefresh={refresh}
                 onToast={showToast}
                 onResetDemo={handleResetDemo}

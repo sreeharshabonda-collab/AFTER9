@@ -25,7 +25,7 @@ interface OrdersPageProps {
     paymentMethod: PaymentMethod;
     pickupCode: string;
     reference?: string;
-  }) => string | null;
+  }) => Promise<string | null> | string | null;
   onBrowseStores: () => void;
 }
 
@@ -42,9 +42,9 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   const [verifyMethod, setVerifyMethod] = useState<PaymentMethod>('upi_pickup');
   const [verifyError, setVerifyError] = useState<string | null>(null);
 
-  const handleSellerSubmit = (e: React.FormEvent, orderId: string) => {
+  const handleSellerSubmit = async (e: React.FormEvent, orderId: string) => {
     e.preventDefault();
-    const err = onCompleteOrder({
+    const err = await onCompleteOrder({
       sellerOrderId: orderId,
       paymentMethod: verifyMethod,
       pickupCode: codeInput,

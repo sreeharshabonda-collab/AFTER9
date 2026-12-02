@@ -31,6 +31,11 @@ interface SellerPortalProps {
   store: Store;
   onRefresh: () => void;
   onToast: (msg: string) => void;
+  onCompleteOrder?: (params: {
+    sellerOrderId: string;
+    paymentMethod: PaymentMethod;
+    pickupCode: string;
+  }) => Promise<string | null> | string | null;
 }
 
 const TABS: {
@@ -53,6 +58,7 @@ export const SellerPortal: React.FC<SellerPortalProps> = ({
   store,
   onRefresh,
   onToast,
+  onCompleteOrder,
 }) => {
   const [activeTab, setActiveTab] = useState<SellerPortalTab>('overview');
   const [datePreset, setDatePreset] = useState<DateFilterPreset>('this_month');
@@ -156,11 +162,14 @@ export const SellerPortal: React.FC<SellerPortalProps> = ({
       {activeTab === 'live_orders' && (
         <SellerOrdersTab
           orders={storeOrders}
-          onCompleteOrder={(params: {
+          onCompleteOrder={async (params: {
             sellerOrderId: string;
             paymentMethod: PaymentMethod;
             pickupCode: string;
           }) => {
+            if (onCompleteOrder) {
+              return await onCompleteOrder(params);
+            }
             try {
               engine.completeSellerOrder({
                 sellerId: seller.id,

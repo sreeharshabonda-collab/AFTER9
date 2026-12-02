@@ -14,7 +14,7 @@ interface SellerOrdersTabProps {
     sellerOrderId: string;
     paymentMethod: PaymentMethod;
     pickupCode: string;
-  }) => string | null;
+  }) => Promise<string | null> | string | null;
 }
 
 export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({
@@ -25,20 +25,27 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({
   const [code, setCode] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('upi_pickup');
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent, orderId: string) => {
+  const handleSubmit = async (e: React.FormEvent, orderId: string) => {
     e.preventDefault();
-    const err = onCompleteOrder({
-      sellerOrderId: orderId,
-      paymentMethod: method,
-      pickupCode: code,
-    });
-    if (err) {
-      setError(err);
-    } else {
-      setError(null);
-      setVerifyingId(null);
-      setCode('');
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      const err = await onCompleteOrder({
+        sellerOrderId: orderId,
+        paymentMethod: method,
+        pickupCode: code,
+      });
+      if (err) {
+        setError(err);
+      } else {
+        setError(null);
+        setVerifyingId(null);
+        setCode('');
+      }
+    } finally {
+      window.setTimeout(() => setIsSubmitting(false), 450);
     }
   };
 
@@ -169,8 +176,8 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({
                   placeholder="4-digit code"
                   className="h-10 flex-1 rounded-xl border border-white/12 bg-[#19191F] px-3 font-mono text-sm tracking-widest text-[#F5F5F5]"
                 />
-                <Button type="submit" variant="success" size="md">
-                  Confirm Handover
+                <Button type="submit" variant="success" size="md" disabled={isSubmitting}>
+                  {isSubmitting ? 'Verifying...' : 'Confirm Handover'}
                 </Button>
               </div>
               {error ? <p className="text-xs text-red-400">{error}</p> : null}

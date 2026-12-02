@@ -116,6 +116,211 @@ export async function fetchAllSupabaseProfiles(): Promise<{
   return { profiles: (data as SupabaseProfileRow[]) ?? [], error: null };
 }
 
+export interface SupabaseStoreRow {
+  id: 'biscuits-store' | 'maggi-store';
+  owner_id: string;
+  name: string;
+  room_number: string;
+  operating_hours: string;
+  is_open: boolean;
+  vacation_mode: boolean;
+  seller_model: 'founder' | 'business_seller';
+  approval_status: 'pending_approval' | 'approved' | 'rejected' | 'changes_requested';
+}
+
+/** Fetches store ownership and status from PostgreSQL `public.stores` */
+export async function fetchSupabaseStores(): Promise<{
+  stores: SupabaseStoreRow[];
+  error: string | null;
+}> {
+  if (!supabase) return { stores: [], error: 'Supabase not configured' };
+  const { data, error } = await supabase
+    .from('stores')
+    .select(
+      'id, owner_id, name, room_number, operating_hours, is_open, vacation_mode, seller_model, approval_status'
+    );
+
+  if (error) return { stores: [], error: error.message };
+  return { stores: (data as SupabaseStoreRow[]) ?? [], error: null };
+}
+
+export interface SupabaseProductRow {
+  id: string;
+  store_id: 'biscuits-store' | 'maggi-store';
+  name: string;
+  pack_info: string;
+  description: string | null;
+  price_paise: number;
+  physical_stock: number;
+  reserved_stock: number;
+  is_active: boolean;
+  image_url: string;
+  low_stock_threshold: number;
+}
+
+export async function fetchSupabaseProducts(): Promise<{
+  products: SupabaseProductRow[];
+  error: string | null;
+}> {
+  if (!supabase) return { products: [], error: 'Supabase not configured' };
+  const { data, error } = await supabase
+    .from('products')
+    .select(
+      'id, store_id, name, pack_info, description, price_paise, physical_stock, reserved_stock, is_active, image_url, low_stock_threshold'
+    );
+  if (error) return { products: [], error: error.message };
+  return { products: (data as SupabaseProductRow[]) ?? [], error: null };
+}
+
+export interface SupabaseOrderItemRow {
+  product_id: string;
+  product_name_snapshot: string;
+  pack_info_snapshot: string;
+  quantity: number;
+  unit_price_paise: number;
+  line_total_paise: number;
+}
+
+export interface SupabaseSellerOrderRow {
+  id: string;
+  parent_order_id: string;
+  store_id: 'biscuits-store' | 'maggi-store';
+  seller_id: string;
+  customer_id: string;
+  status: 'reserved' | 'completed' | 'cancelled' | 'expired';
+  subtotal_paise: number;
+  buyer_fee_paise: number;
+  payment_method: 'cash' | 'upi_pickup';
+  reserved_until: string;
+  reminder_sent_at: string | null;
+  completed_at: string | null;
+  cancelled_at: string | null;
+  expired_at: string | null;
+  created_at: string;
+  order_items: SupabaseOrderItemRow[];
+  stores: { name: string; room_number: string } | null;
+}
+
+export async function fetchSupabaseSellerOrders(): Promise<{
+  orders: SupabaseSellerOrderRow[];
+  error: string | null;
+}> {
+  if (!supabase) return { orders: [], error: 'Supabase not configured' };
+  const { data, error } = await supabase
+    .from('seller_orders')
+    .select(
+      'id, parent_order_id, store_id, seller_id, customer_id, status, subtotal_paise, buyer_fee_paise, payment_method, reserved_until, reminder_sent_at, completed_at, cancelled_at, expired_at, created_at, order_items(product_id, product_name_snapshot, pack_info_snapshot, quantity, unit_price_paise, line_total_paise), stores(name, room_number)'
+    )
+    .order('created_at', { ascending: false });
+  if (error) return { orders: [], error: error.message };
+  return { orders: (data as unknown as SupabaseSellerOrderRow[]) ?? [], error: null };
+}
+
+export interface SupabasePaymentRecordRow {
+  id: string;
+  seller_order_id: string;
+  seller_id: string;
+  amount_paise: number;
+  payment_method: 'cash' | 'upi_pickup';
+  verification_status: 'verified';
+  transaction_reference: string | null;
+  completed_at: string;
+}
+
+export async function fetchSupabasePaymentRecords(): Promise<{
+  payments: SupabasePaymentRecordRow[];
+  error: string | null;
+}> {
+  if (!supabase) return { payments: [], error: 'Supabase not configured' };
+  const { data, error } = await supabase
+    .from('payment_records')
+    .select(
+      'id, seller_order_id, seller_id, amount_paise, payment_method, verification_status, transaction_reference, completed_at'
+    )
+    .order('completed_at', { ascending: false });
+  if (error) return { payments: [], error: error.message };
+  return { payments: (data as SupabasePaymentRecordRow[]) ?? [], error: null };
+}
+
+export async function confirmOrderInSupabase(params: {
+  userId: string;
+  cartItems: Array<{ productId: string; quantity: number }>;
+  idempotencyKey: string;
+  paymentMethod: 'cash' | 'upi_pickup';
+}): Promise<{ orderId: string | null; error: string | null }> {
+  if (!supabase) return { orderId: null, error: 'Supabase not configured' };
+  if (params.cartItems.length === 0) {
+    return { orderId: null, error: 'Shopping bag is empty' };
+  }
+
+  const { data: cartRow, error: cartErr } = await supabase
+    .from('carts')
+    .upsert({ customer_id: params.userId, updated_at: new Date().toISOString() }, { onConflict: 'customer_id' })
+    .select('id')
+    .single();
+  if (cartErr || !cartRow) {
+    return { orderId: null, error: cartErr?.message ?? 'Failed to initialize cart in Supabase' };
+  }
+
+  const { error: delErr } = await supabase.from('cart_items').delete().eq('cart_id', cartRow.id);
+  if (delErr) return { orderId: null, error: delErr.message };
+
+  const { error: insErr } = await supabase.from('cart_items').insert(
+    params.cartItems.map((ci) => ({
+      cart_id: cartRow.id,
+      product_id: ci.productId,
+      quantity: ci.quantity,
+    }))
+  );
+  if (insErr) return { orderId: null, error: insErr.message };
+
+  const { data, error } = await supabase.rpc('rpc_confirm_order', {
+    p_idempotency_key: params.idempotencyKey,
+    p_payment_method: params.paymentMethod,
+  });
+  if (error) return { orderId: null, error: error.message };
+  const result = data as { order_id?: string } | null;
+  return { orderId: result?.order_id ?? null, error: null };
+}
+
+export async function fetchMyPickupCodeInSupabase(sellerOrderId: string): Promise<{
+  code: string | null;
+  error: string | null;
+}> {
+  if (!supabase) return { code: null, error: 'Supabase not configured' };
+  const { data, error } = await supabase.rpc('rpc_get_my_pickup_code', {
+    p_seller_order_id: sellerOrderId,
+  });
+  if (error) return { code: null, error: error.message };
+  return { code: typeof data === 'string' ? data : null, error: null };
+}
+
+export async function completeSellerOrderInSupabase(params: {
+  sellerOrderId: string;
+  paymentMethod: 'cash' | 'upi_pickup';
+  pickupCode: string;
+  reference?: string;
+}): Promise<{ error: string | null }> {
+  if (!supabase) return { error: 'Supabase not configured' };
+  const { error } = await supabase.rpc('rpc_complete_seller_order', {
+    p_seller_order_id: params.sellerOrderId,
+    p_payment_method: params.paymentMethod,
+    p_pickup_code: params.pickupCode.trim(),
+    p_reference: params.reference ?? null,
+  });
+  return { error: error ? error.message : null };
+}
+
+export async function cancelSellerOrderInSupabase(sellerOrderId: string): Promise<{
+  error: string | null;
+}> {
+  if (!supabase) return { error: 'Supabase not configured' };
+  const { error } = await supabase.rpc('rpc_cancel_seller_order', {
+    p_seller_order_id: sellerOrderId,
+  });
+  return { error: error ? error.message : null };
+}
+
 export interface MfaStatusSummary {
   currentLevel: string | null;
   nextLevel: string | null;

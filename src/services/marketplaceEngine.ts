@@ -767,43 +767,6 @@ export class MarketplaceEngine {
       }
     }
 
-    // Phase 7: Eligible leaderboard events (skip self-purchases; 1 buyer_checkout per parentOrderId)
-    if (so.customerId !== so.sellerId) {
-      const buyerRef = `buyer:${so.parentOrderId}`;
-      if (!this.state.leaderboardEvents.some((e) => e.referenceId === buyerRef)) {
-        this.state.leaderboardEvents.push({
-          id: `lb-${nowMs}-b-${so.parentOrderId}`,
-          eventType: 'buyer_checkout',
-          actorId: so.customerId,
-          referenceId: buyerRef,
-          unitsCount: 1,
-          isExcluded: false,
-          occurredAtMs: nowMs,
-        });
-      }
-      this.state.leaderboardEvents.push({
-        id: `lb-${nowMs}-s-${so.id}`,
-        eventType: 'retail_sale',
-        actorId: so.sellerId,
-        referenceId: `retail:${so.id}`,
-        unitsCount: 1,
-        isExcluded: false,
-        occurredAtMs: nowMs,
-      });
-      for (const item of so.items) {
-        this.state.leaderboardEvents.push({
-          id: `lb-${nowMs}-p-${so.id}-${item.productId}`,
-          eventType: 'product_unit_sold',
-          actorId: so.sellerId,
-          productId: item.productId,
-          referenceId: `prod:${so.id}:${item.productId}`,
-          unitsCount: item.quantity,
-          isExcluded: false,
-          occurredAtMs: nowMs,
-        });
-      }
-    }
-
     this.state.notifications.unshift({
       id: `notif-can-${so.id}`,
       userId: so.customerId,
@@ -3946,6 +3909,137 @@ export class MarketplaceEngine {
       if (p.campusEmail.endsWith('@ak.local')) continue;
       this.state.users[p.id] = p;
     }
+    this.saveToStorage();
+  }
+
+  /** Syncs store ownership and operational status from Supabase `public.stores` */
+  public syncLiveStores(
+    remoteStores: Array<{
+      id: Store['id'];
+      ownerId: string;
+      name: string;
+      roomNumber: string;
+      operatingHours: string;
+      isOpen: boolean;
+      vacationMode: boolean;
+      sellerModel: 'founder' | 'business_seller';
+      approvalStatus: Store['approvalStatus'];
+    }>
+  ) {
+    for (const rs of remoteStores) {
+      const local = this.state.stores.find((s) => s.id === rs.id);
+      if (local) {
+        local.ownerId = rs.ownerId;
+        local.name = rs.name;
+        local.roomNumber = rs.roomNumber;
+        local.operatingHours = rs.operatingHours;
+        local.isOpen = rs.isOpen;
+        local.vacationMode = rs.vacationMode;
+        local.sellerModel = rs.sellerModel;
+        local.approvalStatus = rs.approvalStatus;
+      }
+      const owner = this.state.users[rs.ownerId];
+      if (owner) {
+        owner.ownedStoreId = rs.id;
+      }
+    }
+    this.saveToStorage();
+  }
+
+  public clearCart(userId: string) {
+    this.state.cartsByUser[userId] = [];
+    this.saveToStorage();
+  }
+
+  /** Syncs live products, seller orders, and payment records from Supabase */
+  public syncLiveMarketplaceData(params: {
+    products?: Array<{
+      id: string;
+      storeId: Store['id'];
+      name: string;
+      packInfo: string;
+      description: string;
+      pricePaise: number;
+      physicalStock: number;
+      reservedStock: number;
+      isActive: boolean;
+      imageSrc: string;
+      lowStockThreshold: number;
+    }>;
+    sellerOrders?: SellerOrder[];
+    paymentRecords?: PaymentRecord[];
+  }) {
+    if (params.products && params.products.length > 0) {
+      for (const rp of params.products) {
+        const local = this.state.products.find((p) => p.id === rp.id);
+        if (local) {
+          local.pricePaise = rp.pricePaise;
+          local.physicalStock = rp.physicalStock;
+          local.reservedStock = rp.reservedStock;
+          local.isActive = rp.isActive;
+          local.lowStockThreshold = rp.lowStockThreshold;
+        } else {
+          this.state.products.push({
+            id: rp.id,
+            storeId: rp.storeId,
+            name: rp.name,
+            packInfo: rp.packInfo,
+            description: rp.description,
+            category: rp.storeId === 'biscuits-store' ? 'biscuits' : 'maggi',
+            pricePaise: rp.pricePaise,
+            physicalStock: rp.physicalStock,
+            reservedStock: rp.reservedStock,
+            isActive: rp.isActive,
+            imageSrc: rp.imageSrc,
+            approvalStatus: 'approved',
+            lowStockThreshold: rp.lowStockThreshold,
+            isArchived: false,
+            isTestInventory: true,
+            cutoutMode: 'dark',
+          });
+        }
+      }
+    }
+
+    if (params.sellerOrders) {
+      this.state.sellerOrders = params.sellerOrders;
+    }
+
+    if (params.paymentRecords) {
+      this.state.paymentRecords = params.paymentRecords;
+      for (const pr of params.paymentRecords) {
+        const so = this.state.sellerOrders.find((o) => o.id === pr.sellerOrderId);
+        if (!so) continue;
+        const hasSaleEntry = this.state.financialLedger.some(
+          (l) => l.referenceType === 'seller_order' && l.referenceId === pr.sellerOrderId && l.entryType === 'online_sale'
+        );
+        if (!hasSaleEntry) {
+          this.appendLedgerEntry({
+            storeId: so.storeId,
+            sellerId: pr.sellerId,
+            entryType: 'online_sale',
+            paymentMethod: pr.paymentMethod,
+            amountPaise: pr.amountPaise,
+            direction: 'credit',
+            referenceType: 'seller_order',
+            referenceId: pr.sellerOrderId,
+            occurredAtMs: pr.completedAtMs,
+          });
+          this.appendLedgerEntry({
+            storeId: so.storeId,
+            sellerId: pr.sellerId,
+            entryType: pr.paymentMethod === 'cash' ? 'cash_receipt' : 'upi_receipt',
+            paymentMethod: pr.paymentMethod,
+            amountPaise: pr.amountPaise,
+            direction: 'credit',
+            referenceType: 'seller_order',
+            referenceId: pr.sellerOrderId,
+            occurredAtMs: pr.completedAtMs,
+          });
+        }
+      }
+    }
+
     this.saveToStorage();
   }
 }
