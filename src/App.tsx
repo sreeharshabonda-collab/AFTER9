@@ -166,7 +166,7 @@ export function App() {
             sellerId: o.seller_id,
             customerId: o.customer_id,
             storeName: o.stores?.name ?? o.store_id,
-            roomNumber: o.stores?.room_number ?? '',
+            roomNumber: o.stores?.pickup_room ?? '',
             items: (o.order_items ?? []).map((it) => ({
               productId: it.product_id,
               name: it.product_name_snapshot,
@@ -200,7 +200,7 @@ export function App() {
               physicalStock: p.physical_stock,
               reservedStock: p.reserved_stock,
               isActive: p.is_active,
-              imageSrc: p.image_url,
+              imageSrc: p.image_src,
               lowStockThreshold: p.low_stock_threshold,
             }))
           : undefined,
@@ -315,7 +315,7 @@ export function App() {
             id: s.id,
             ownerId: s.owner_id,
             name: s.name,
-            roomNumber: s.room_number,
+            roomNumber: s.pickup_room,
             operatingHours: s.operating_hours,
             isOpen: s.is_open,
             vacationMode: s.vacation_mode,

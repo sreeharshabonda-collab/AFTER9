@@ -120,7 +120,7 @@ export interface SupabaseStoreRow {
   id: string;
   owner_id: string;
   name: string;
-  room_number: string;
+  pickup_room: string;
   operating_hours: string;
   is_open: boolean;
   vacation_mode: boolean;
@@ -137,7 +137,7 @@ export async function fetchSupabaseStores(): Promise<{
   const { data, error } = await supabase
     .from('stores')
     .select(
-      'id, owner_id, name, room_number, operating_hours, is_open, vacation_mode, seller_model, approval_status'
+      'id, owner_id, name, pickup_room, operating_hours, is_open, vacation_mode, seller_model, approval_status'
     );
 
   if (error) return { stores: [], error: error.message };
@@ -154,7 +154,7 @@ export interface SupabaseProductRow {
   physical_stock: number;
   reserved_stock: number;
   is_active: boolean;
-  image_url: string;
+  image_src: string;
   low_stock_threshold: number;
 }
 
@@ -166,7 +166,7 @@ export async function fetchSupabaseProducts(): Promise<{
   const { data, error } = await supabase
     .from('products')
     .select(
-      'id, store_id, name, pack_info, description, price_paise, physical_stock, reserved_stock, is_active, image_url, low_stock_threshold'
+      'id, store_id, name, pack_info, description, price_paise, physical_stock, reserved_stock, is_active, image_src, low_stock_threshold'
     );
   if (error) return { products: [], error: error.message };
   return { products: (data as SupabaseProductRow[]) ?? [], error: null };
@@ -198,7 +198,7 @@ export interface SupabaseSellerOrderRow {
   expired_at: string | null;
   created_at: string;
   order_items: SupabaseOrderItemRow[];
-  stores: { name: string; room_number: string } | null;
+  stores: { name: string; pickup_room: string } | null;
 }
 
 export async function fetchSupabaseSellerOrders(): Promise<{
@@ -209,7 +209,7 @@ export async function fetchSupabaseSellerOrders(): Promise<{
   const { data, error } = await supabase
     .from('seller_orders')
     .select(
-      'id, parent_order_id, store_id, seller_id, customer_id, status, subtotal_paise, buyer_fee_paise, payment_method, reserved_until, reminder_sent_at, completed_at, cancelled_at, expired_at, created_at, order_items(product_id, product_name_snapshot, pack_info_snapshot, quantity, unit_price_paise, line_total_paise), stores(name, room_number)'
+      'id, parent_order_id, store_id, seller_id, customer_id, status, subtotal_paise, buyer_fee_paise, payment_method, reserved_until, reminder_sent_at, completed_at, cancelled_at, expired_at, created_at, order_items(product_id, product_name_snapshot, pack_info_snapshot, quantity, unit_price_paise, line_total_paise), stores(name, pickup_room)'
     )
     .order('created_at', { ascending: false });
   if (error) return { orders: [], error: error.message };
