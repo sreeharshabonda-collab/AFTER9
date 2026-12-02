@@ -461,7 +461,7 @@ export const SellerAccountsTab: React.FC<SellerAccountsTabProps> = ({
           <p className="mt-1 font-mono text-xl font-bold text-[#D4AF37]">
             {formatInr(portfolio.investedCapitalPaise)}
           </p>
-          <p className="mt-0.5 text-[10px] text-[#9CA3AF]">Cumulative owner capital</p>
+          <p className="mt-0.5 text-[10px] text-[#9CA3AF]">Cumulative business expenditure</p>
         </Card>
         <Card className="p-4">
           <p className="text-[11px] text-[#9CA3AF]">Current Portfolio Value</p>
@@ -534,7 +534,7 @@ export const SellerAccountsTab: React.FC<SellerAccountsTabProps> = ({
                     className={`rounded-lg px-2 py-1 text-[11px] font-semibold cursor-pointer ${
                       timeframe === tf
                         ? 'bg-[#D4AF37] text-[#0B0B0D]'
-                        : 'bg-[#0B0B0D] text-[#9CA3AF] hover:text-white'
+                        : 'bg-[#0B0B0D] text-[#9CA3AF] hover:text-[#F5F5F5]'
                     }`}
                   >
                     {tf}
@@ -641,7 +641,7 @@ export const SellerAccountsTab: React.FC<SellerAccountsTabProps> = ({
                   </div>
                 )}
                 {activePoint && (
-                  <div className="mt-2 grid grid-cols-2 gap-2 rounded-lg border border-white/[0.06] bg-[#141418] px-3 py-2 font-mono text-[11px] sm:grid-cols-5">
+                  <div className="mt-2 grid grid-cols-2 gap-2 rounded-lg border border-white/[0.06] bg-[#19191F] px-3 py-2 font-mono text-[11px] sm:grid-cols-5">
                     <div>
                       <span className="text-[#9CA3AF]">Cash+UPI: </span>
                       <span className="text-[#F5F5F5]">{formatInr(activePoint.cashAndBankPaise)}</span>

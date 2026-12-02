@@ -28,7 +28,6 @@ interface SellerInventoryTabProps {
     otherExpensePaise?: number;
     sellingPricePaise?: number;
     updatePublishedSellingPrice?: boolean;
-    fundingSource?: 'business_funds' | 'new_owner_capital';
     idempotencyKey?: string;
     supplierName?: string;
     invoiceRef?: string;
@@ -77,7 +76,6 @@ export const SellerInventoryTab: React.FC<SellerInventoryTabProps> = ({
   const [batchNumber, setBatchNumber] = useState('');
   const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().slice(0, 10));
   const [expiryDate, setExpiryDate] = useState('');
-  const [fundingSource, setFundingSource] = useState<'business_funds' | 'new_owner_capital'>('business_funds');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [batchError, setBatchError] = useState<string | null>(null);
@@ -170,7 +168,6 @@ export const SellerInventoryTab: React.FC<SellerInventoryTabProps> = ({
       otherExpensePaise: otherPaise,
       sellingPricePaise: sellingPaise,
       updatePublishedSellingPrice: priceChanged && confirmPriceUpdate,
-      fundingSource,
       idempotencyKey,
       supplierName: supplier || undefined,
       invoiceRef: invoiceRef || undefined,
@@ -466,23 +463,6 @@ export const SellerInventoryTab: React.FC<SellerInventoryTabProps> = ({
                         onChange={(e) => setExpiryDate(e.target.value)}
                         className="mt-1 h-9 w-full rounded-xl border border-white/10 bg-[#0B0B0D] px-3 text-xs text-[#F5F5F5]"
                       />
-                    </label>
-                    <label className="text-[11px] text-[#9CA3AF] sm:col-span-2">
-                      Funding Source (optional)
-                      <select
-                        value={fundingSource}
-                        onChange={(e) =>
-                          setFundingSource(e.target.value as 'business_funds' | 'new_owner_capital')
-                        }
-                        className="mt-1 h-9 w-full rounded-xl border border-white/10 bg-[#0B0B0D] px-3 text-xs text-[#F5F5F5]"
-                      >
-                        <option value="business_funds">
-                          Existing Business Funds (Reinvestment — keeps invested capital unchanged)
-                        </option>
-                        <option value="new_owner_capital">
-                          New Owner Capital (Records capital contribution + purchase together)
-                        </option>
-                      </select>
                     </label>
                   </div>
                 </div>

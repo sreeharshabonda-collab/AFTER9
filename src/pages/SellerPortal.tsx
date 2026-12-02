@@ -326,35 +326,19 @@ export const SellerPortal: React.FC<SellerPortalProps> = ({
                 const payMethod =
                   (params as { paymentMethod?: 'cash' | 'upi_pickup' | 'non_cash' })
                     .paymentMethod ?? 'cash';
-                const capPayMethod = payMethod === 'upi_pickup' ? 'upi_pickup' : 'cash';
-                const syncBatch = async () => {
-                  if (params.fundingSource === 'new_owner_capital' && batch.totalCostPaise > 0) {
-                    const capRes = await sellerRecordCapitalOrWithdrawalInSupabase({
-                      storeId: store.id,
-                      kind: 'capital_contribution',
-                      paymentMethod: capPayMethod,
-                      amountPaise: batch.totalCostPaise,
-                      direction: 'credit',
-                      notes: `Owner capital funded purchase (${batch.batchNumber})`,
-                    });
-                    if (capRes.error) {
-                      onToast(`Supabase capital sync error: ${capRes.error}`);
-                    }
-                  }
-                  const { error } = await sellerAddStockBatchInSupabase({
-                    storeId: store.id,
-                    productId: params.productId,
-                    batchLabel: batch.batchNumber,
-                    qty: batch.initialQty,
-                    totalCostPaise: batch.totalCostPaise,
-                    purchaseDate: batch.purchaseDate,
-                    expiryDate: batch.expiryDate,
-                    paymentMethod: payMethod,
-                    isTestInventory: false,
-                  });
+                void sellerAddStockBatchInSupabase({
+                  storeId: store.id,
+                  productId: params.productId,
+                  batchLabel: batch.batchNumber,
+                  qty: batch.initialQty,
+                  totalCostPaise: batch.allocatedLandedCostPaise,
+                  purchaseDate: batch.purchaseDate,
+                  expiryDate: batch.expiryDate,
+                  paymentMethod: payMethod,
+                  isTestInventory: false,
+                }).then(({ error }) => {
                   if (error) onToast(`Supabase stock batch error: ${error}`);
-                };
-                void syncBatch();
+                });
               }
               onRefresh();
               onToast('Stock batch added');

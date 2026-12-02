@@ -254,8 +254,6 @@ export function computeAccountingSummary(params: {
       ) {
         bal += e.amountPaise;
       } else if (
-        e.entryType === 'purchase' ||
-        e.entryType === 'operating_expense' ||
         e.entryType === 'owner_withdrawal' ||
         e.entryType === 'refund' ||
         (e.entryType === 'balance_adjustment' && e.direction === 'debit')
@@ -576,9 +574,7 @@ export function computeBusinessPortfolio(params: {
   });
 
   const investedCapitalPaise =
-    params.store.openingCashPaise +
-    params.store.openingUpiPaise +
-    summary.totalCapitalContributedPaise;
+    summary.purchaseExpenditurePaise + summary.operatingExpensesPaise;
 
   const remainingInventoryValuePaise = summary.availableInventoryValuePaise;
   const currentPortfolioValuePaise =
@@ -661,7 +657,7 @@ export function buildPortfolioHistorySeries(params: {
     .sort((a, b) => a.occurredAtMs - b.occurredAtMs);
 
   let cashAndBankPaise = params.store.openingCashPaise + params.store.openingUpiPaise;
-  let investedCapitalPaise = params.store.openingCashPaise + params.store.openingUpiPaise;
+  let investedCapitalPaise = 0;
   let withdrawalsPaise = 0;
   let inventoryValuePaise = 0;
   let outstandingReceivablesPaise = 0;
@@ -700,65 +696,101 @@ export function buildPortfolioHistorySeries(params: {
     };
   };
 
-  const points: PortfolioSeriesPoint[] = [];
+  // Group ledger entries belonging to the same persisted transaction so we never
+  // plot intermediate points (e.g. online_sale + cash_receipt + cogs) separately.
+  const txGroups: { key: string; occurredAtMs: number; entries: FinancialLedgerEntry[] }[] = [];
+  const groupIndexByKey = new Map<string, number>();
 
   for (const e of storeLedger) {
-    switch (e.entryType) {
-      case 'capital_contribution':
-        investedCapitalPaise += e.amountPaise;
-        cashAndBankPaise += e.amountPaise;
-        break;
-      case 'owner_withdrawal':
-        withdrawalsPaise += e.amountPaise;
-        cashAndBankPaise -= e.amountPaise;
-        break;
-      case 'purchase':
-        cashAndBankPaise -= e.amountPaise;
-        inventoryValuePaise += e.amountPaise;
-        cumulativePurchaseExpenditurePaise += e.amountPaise;
-        break;
-      case 'cash_receipt':
-      case 'upi_receipt':
-        cashAndBankPaise += e.amountPaise;
-        break;
-      case 'receivable_collection':
-        cashAndBankPaise += e.amountPaise;
-        outstandingReceivablesPaise = Math.max(0, outstandingReceivablesPaise - e.amountPaise);
-        break;
-      case 'online_sale':
-        cumulativeSalesRevenuePaise += e.amountPaise;
-        break;
-      case 'offline_sale':
-        cumulativeSalesRevenuePaise += e.amountPaise;
-        if (e.paymentMethod === 'non_cash') {
-          outstandingReceivablesPaise += e.amountPaise;
-        }
-        break;
-      case 'cogs':
-        inventoryValuePaise = Math.max(0, inventoryValuePaise - e.amountPaise);
-        break;
-      case 'inventory_loss':
-        inventoryValuePaise = Math.max(0, inventoryValuePaise - e.amountPaise);
-        break;
-      case 'return_reversal':
-        inventoryValuePaise += e.amountPaise;
-        break;
-      case 'operating_expense':
-        cashAndBankPaise -= e.amountPaise;
-        break;
-      case 'refund':
-        cashAndBankPaise -= e.amountPaise;
-        cumulativeSalesRevenuePaise = Math.max(0, cumulativeSalesRevenuePaise - e.amountPaise);
-        break;
-      case 'balance_adjustment':
-        cashAndBankPaise += e.direction === 'credit' ? e.amountPaise : -e.amountPaise;
-        break;
+    const groupKey = e.referenceId ? `${e.referenceType}:${e.referenceId}` : `id:${e.id}`;
+    const existingIdx = groupIndexByKey.get(groupKey);
+    if (existingIdx !== undefined) {
+      txGroups[existingIdx].entries.push(e);
+      txGroups[existingIdx].occurredAtMs = Math.max(txGroups[existingIdx].occurredAtMs, e.occurredAtMs);
+    } else {
+      groupIndexByKey.set(groupKey, txGroups.length);
+      txGroups.push({ key: groupKey, occurredAtMs: e.occurredAtMs, entries: [e] });
+    }
+  }
+
+  const points: PortfolioSeriesPoint[] = [];
+
+  for (const tx of txGroups) {
+    let summaryEntry: FinancialLedgerEntry | null = null;
+    for (const e of tx.entries) {
+      if (
+        !summaryEntry ||
+        e.entryType === 'online_sale' ||
+        e.entryType === 'offline_sale' ||
+        e.entryType === 'purchase' ||
+        e.entryType === 'operating_expense' ||
+        e.entryType === 'owner_withdrawal' ||
+        e.entryType === 'receivable_collection'
+      ) {
+        summaryEntry = e;
+      }
+
+      switch (e.entryType) {
+        case 'capital_contribution':
+          cashAndBankPaise += e.amountPaise;
+          break;
+        case 'owner_withdrawal':
+          withdrawalsPaise += e.amountPaise;
+          cashAndBankPaise -= e.amountPaise;
+          break;
+        case 'purchase':
+          investedCapitalPaise += e.amountPaise;
+          inventoryValuePaise += e.amountPaise;
+          cumulativePurchaseExpenditurePaise += e.amountPaise;
+          break;
+        case 'cash_receipt':
+        case 'upi_receipt':
+          cashAndBankPaise += e.amountPaise;
+          break;
+        case 'receivable_collection':
+          cashAndBankPaise += e.amountPaise;
+          outstandingReceivablesPaise = Math.max(0, outstandingReceivablesPaise - e.amountPaise);
+          break;
+        case 'online_sale':
+          cumulativeSalesRevenuePaise += e.amountPaise;
+          break;
+        case 'offline_sale':
+          cumulativeSalesRevenuePaise += e.amountPaise;
+          if (e.paymentMethod === 'non_cash') {
+            outstandingReceivablesPaise += e.amountPaise;
+          }
+          break;
+        case 'cogs':
+          inventoryValuePaise = Math.max(0, inventoryValuePaise - e.amountPaise);
+          break;
+        case 'inventory_loss':
+          inventoryValuePaise = Math.max(0, inventoryValuePaise - e.amountPaise);
+          break;
+        case 'return_reversal':
+          inventoryValuePaise += e.amountPaise;
+          break;
+        case 'operating_expense':
+          investedCapitalPaise += e.amountPaise;
+          break;
+        case 'refund':
+          cashAndBankPaise -= e.amountPaise;
+          cumulativeSalesRevenuePaise = Math.max(0, cumulativeSalesRevenuePaise - e.amountPaise);
+          break;
+        case 'balance_adjustment':
+          cashAndBankPaise += e.direction === 'credit' ? e.amountPaise : -e.amountPaise;
+          break;
+      }
     }
 
-    if (e.occurredAtMs >= rangeStart) {
-      const label = e.entryType.replace(/_/g, ' ');
-      const inr = `₹${(e.amountPaise / 100).toFixed(2)}`;
-      points.push(makePoint(e.occurredAtMs, `${label} • ${inr}${e.notes ? ` (${e.notes})` : ''}`));
+    if (tx.occurredAtMs >= rangeStart && summaryEntry) {
+      const label = summaryEntry.entryType.replace(/_/g, ' ');
+      const inr = `₹${(summaryEntry.amountPaise / 100).toFixed(2)}`;
+      points.push(
+        makePoint(
+          tx.occurredAtMs,
+          `${label} • ${inr}${summaryEntry.notes ? ` (${summaryEntry.notes})` : ''}`
+        )
+      );
     }
   }
 
