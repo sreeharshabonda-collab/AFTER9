@@ -10,6 +10,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  adminAssignStoreOwnerInSupabase,
   adminCreateCategoryInSupabase,
   adminCreateStoreInSupabase,
   adminReactivateSellerInSupabase,
@@ -73,6 +74,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [newStoreRoom, setNewStoreRoom] = useState('');
   const [confirmRemoveStoreId, setConfirmRemoveStoreId] = useState<string | null>(null);
   const [removeSellerReason, setRemoveSellerReason] = useState('');
+  const [assignOwnerByStore, setAssignOwnerByStore] = useState<Record<string, string>>({});
 
   const state = engine.getState();
   const stats = engine.getSuperAdminStats(admin.id);
@@ -780,7 +782,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             {s.name}
                           </p>
                           <Badge variant={isRevoked ? 'danger' : 'success'}>
-                            {isRevoked ? 'revoked' : s.approvalStatus}
+                            {isRevoked ? 'removed' : s.approvalStatus}
                           </Badge>
                           <Badge variant="gold">{sellerTypeLabel}</Badge>
                           {isPrimaryAdmin && <Badge variant="neutral">Primary Super Admin</Badge>}
@@ -854,7 +856,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                     {isConfirming && (
                       <div className="space-y-2.5 rounded-xl border border-red-500/30 bg-red-950/20 p-3">
-                        <p className="text-xs font-semibold text-red-300">
+                        <p className="text-xs font-semibold text-red-500">
                           Confirm Seller Removal for {s.name} ({owner?.displayName ?? s.ownerId})
                         </p>
                         <p className="text-[11px] text-[#9CA3AF]">
@@ -1000,16 +1002,67 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </form>
           </Card>
 
-          {state.stores.map((s) => (
-            <Card key={s.id} className="p-4 space-y-2">
+          {state.stores
+            .filter((s) => s.approvalStatus !== 'revoked')
+            .map((s) => (
+            <Card key={s.id} className="p-4 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-sm font-bold text-[#F5F5F5]">{s.name}</p>
                   <p className="text-xs text-[#9CA3AF]">
-                    Owner: {state.users[s.ownerId]?.displayName || s.ownerId} • {s.roomNumber}
+                    Owner: {state.users[s.ownerId]?.displayName || s.ownerId} (
+                    {state.users[s.ownerId]?.campusEmail || 'unassigned'}) • {s.roomNumber}
                   </p>
                 </div>
                 <Badge variant="gold">{s.assignedCategories.length} categories</Badge>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <select
+                  value={assignOwnerByStore[s.id] ?? s.ownerId}
+                  onChange={(e) =>
+                    setAssignOwnerByStore((p) => ({ ...p, [s.id]: e.target.value }))
+                  }
+                  className="h-8 flex-1 min-w-[220px] rounded-lg border border-white/10 bg-[#0B0B0D] px-2.5 text-xs text-[#F5F5F5]"
+                >
+                  {Object.values(state.users).map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.displayName} ({u.campusEmail}) — {u.role}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={async () => {
+                    const targetOwnerId = assignOwnerByStore[s.id] ?? s.ownerId;
+                    if (!targetOwnerId || targetOwnerId === s.ownerId) {
+                      onToast('Select a different user to assign ownership');
+                      return;
+                    }
+                    try {
+                      if (isSupabaseConfigured) {
+                        const { error } = await adminAssignStoreOwnerInSupabase({
+                          storeId: s.id,
+                          ownerId: targetOwnerId,
+                        });
+                        if (error) {
+                          onToast(`Owner assignment failed: ${error}`);
+                          return;
+                        }
+                      }
+                      engine.adminAssignStoreOwner(admin.id, s.id, targetOwnerId);
+                      onRefresh();
+                      const assignedUser = state.users[targetOwnerId];
+                      onToast(
+                        `Assigned ${s.name} to ${assignedUser?.displayName ?? targetOwnerId}`
+                      );
+                    } catch (err) {
+                      onToast(err instanceof Error ? err.message : 'Owner assignment failed');
+                    }
+                  }}
+                >
+                  Assign Owner
+                </Button>
               </div>
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {state.categories.map((c) => {

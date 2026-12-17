@@ -933,7 +933,7 @@ export function App() {
             onToast={showToast}
             onCompleteOrder={handleCompleteOrder}
           />
-        ) : isOneTimeDashboardOpen && isOneTimeSellerAccount ? (
+        ) : isOneTimeDashboardOpen && !activeUser.isSuspended ? (
           <OneTimeSellerDashboard
             engine={engine}
             seller={activeUser}
@@ -971,6 +971,8 @@ export function App() {
                 onToast={showToast}
                 onSellItemClick={() => {
                   if (!activeUser.isSuspended) {
+                    setIsAdminDashboardOpen(false);
+                    setIsSellerPortalOpen(false);
                     setIsOneTimeDashboardOpen(true);
                   } else {
                     setActiveTab('profile');
