@@ -56,12 +56,12 @@ export const SellerInventoryTab: React.FC<SellerInventoryTabProps> = ({
   const selectedProd = activeProducts.find((p) => p.id === productId);
 
   // 7 Primary Purchase Fields
-  const [purchasedQty, setPurchasedQty] = useState('10');
-  const [buyingPriceInr, setBuyingPriceInr] = useState('180');
+  const [purchasedQty, setPurchasedQty] = useState('');
+  const [buyingPriceInr, setBuyingPriceInr] = useState('');
   const [travelExpInr, setTravelExpInr] = useState('0');
   const [otherExpInr, setOtherExpInr] = useState('0');
   const [sellingPriceInr, setSellingPriceInr] = useState(
-    selectedProd ? String(selectedProd.pricePaise / 100) : '25'
+    selectedProd ? String(selectedProd.pricePaise / 100) : ''
   );
   const [damagedQty, setDamagedQty] = useState('0');
   const [confirmPriceUpdate, setConfirmPriceUpdate] = useState(false);
@@ -86,7 +86,7 @@ export const SellerInventoryTab: React.FC<SellerInventoryTabProps> = ({
   const [adjType, setAdjType] = useState<
     'damage' | 'expired_writeoff' | 'missing' | 'return' | 'adjustment'
   >('damage');
-  const [adjQty, setAdjQty] = useState('1');
+  const [adjQty, setAdjQty] = useState('');
   const [adjNotes, setAdjNotes] = useState('');
   const [adjError, setAdjError] = useState<string | null>(null);
   const [adjSuccess, setAdjSuccess] = useState<string | null>(null);

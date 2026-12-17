@@ -61,10 +61,10 @@ export const SellerProductsTab: React.FC<SellerProductsTabProps> = ({
   const [packInfo, setPackInfo] = useState('');
   const [brand, setBrand] = useState('');
   const [sku, setSku] = useState('');
-  const [priceInr, setPriceInr] = useState('25');
-  const [threshold, setThreshold] = useState('3');
+  const [priceInr, setPriceInr] = useState('');
+  const [threshold, setThreshold] = useState('');
   const [isActive, setIsActive] = useState(true);
-  const [imageSrc, setImageSrc] = useState('/assets/bourbon-100g.jpg');
+  const [imageSrc, setImageSrc] = useState('');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<ProductFilter>('all');
   const [error, setError] = useState<string | null>(null);
@@ -77,10 +77,10 @@ export const SellerProductsTab: React.FC<SellerProductsTabProps> = ({
     setPackInfo('');
     setBrand('');
     setSku('');
-    setPriceInr('25');
-    setThreshold('3');
+    setPriceInr('');
+    setThreshold('');
     setIsActive(true);
-    setImageSrc('/assets/bourbon-100g.jpg');
+    setImageSrc('');
     setError(null);
     setShowForm(true);
   };
