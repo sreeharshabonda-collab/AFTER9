@@ -1,8 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { Bookmark, Repeat, Search, ShieldAlert } from 'lucide-react';
+import { Bookmark, Repeat, Search, ShieldAlert, Trash2 } from 'lucide-react';
 import { formatInr } from '../data/mockData';
 import { MarketplaceEngine } from '../services/marketplaceEngine';
 import { CasualResaleListing, UserProfile } from '../types/marketplace';
+import {
+  isSupabaseConfigured,
+  resalePlaceOfferInSupabase,
+  resaleRemoveListingInSupabase,
+  resaleWithdrawOfferInSupabase,
+} from '../lib/supabase';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -64,7 +70,7 @@ export const ResalePage: React.FC<ResalePageProps> = ({
             Campus Resale Marketplace
           </h1>
           <p className="mt-1 text-xs text-[#9CA3AF]">
-            Items below ₹500 auto-publish • ₹500+ admin-verified • Direct campus pickup
+            Free campus resale • Instant publish • Direct campus pickup
           </p>
         </div>
 
@@ -224,9 +230,21 @@ export const ResalePage: React.FC<ResalePageProps> = ({
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => {
-                      engine.withdrawCasualOffer(activeUser.id, o.id);
-                      onRefresh();
+                    onClick={async () => {
+                      try {
+                        if (isSupabaseConfigured) {
+                          const res = await resaleWithdrawOfferInSupabase(o.id);
+                          if (res.error) {
+                            onToast(res.error);
+                            return;
+                          }
+                        }
+                        engine.withdrawCasualOffer(activeUser.id, o.id);
+                        onRefresh();
+                        onToast('Offer withdrawn');
+                      } catch (err) {
+                        onToast(err instanceof Error ? err.message : 'Withdraw failed');
+                      }
                     }}
                   >
                     Withdraw
@@ -250,8 +268,17 @@ export const ResalePage: React.FC<ResalePageProps> = ({
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {visibleListings.map((l) => {
             const isSaved = savedIds.includes(l.id);
+            const canRemove =
+              l.sellerId === activeUser.id || activeUser.role === 'super_admin';
             return (
               <Card key={l.id} className="p-4 space-y-3">
+                {l.imageSrc ? (
+                  <img
+                    src={l.imageSrc}
+                    alt={l.title}
+                    className="h-44 w-full rounded-xl object-cover border border-white/[0.06]"
+                  />
+                ) : null}
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-1.5">
@@ -326,12 +353,20 @@ export const ResalePage: React.FC<ResalePageProps> = ({
                           <Button
                             variant="secondary"
                             size="sm"
-                            onClick={() => {
+                            onClick={async () => {
                               try {
+                                const offeredPaise = Math.round((Number(offerAmounts[l.id]) || 0) * 100);
+                                if (isSupabaseConfigured) {
+                                  const res = await resalePlaceOfferInSupabase(l.id, offeredPaise);
+                                  if (res.error) {
+                                    onToast(res.error);
+                                    return;
+                                  }
+                                }
                                 engine.makeCasualOffer({
                                   buyerId: activeUser.id,
                                   listingId: l.id,
-                                  offeredPaise: Math.round((Number(offerAmounts[l.id]) || 0) * 100),
+                                  offeredPaise,
                                 });
                                 onRefresh();
                                 onToast('Offer submitted');
@@ -362,6 +397,33 @@ export const ResalePage: React.FC<ResalePageProps> = ({
                         Report
                       </button>
                     </div>
+                  </div>
+                ) : null}
+                {canRemove ? (
+                  <div className="flex justify-end border-t border-white/[0.06] pt-2.5">
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={async () => {
+                        try {
+                          if (isSupabaseConfigured) {
+                            const res = await resaleRemoveListingInSupabase(l.id);
+                            if (res.error) {
+                              onToast(res.error);
+                              return;
+                            }
+                          }
+                          engine.removeCasualListing(activeUser.id, l.id);
+                          onRefresh();
+                          onToast('Listing removed');
+                        } catch (err) {
+                          onToast(err instanceof Error ? err.message : 'Remove failed');
+                        }
+                      }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Remove Listing
+                    </Button>
                   </div>
                 ) : null}
               </Card>

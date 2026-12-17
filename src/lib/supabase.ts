@@ -781,6 +781,122 @@ export async function adminReactivateSellerInSupabase(
   return { error: error ? error.message : null };
 }
 
+export async function updateOwnProfileInSupabase(params: {
+  userId: string;
+  displayName: string;
+  hostelBlock?: string;
+  leaderboardOptIn: boolean;
+  leaderboardAlias?: string;
+}): Promise<{ error: string | null }> {
+  if (!supabase) return { error: 'Supabase not configured' };
+  const { error } = await supabase
+    .from('profiles')
+    .update({
+      display_name: params.displayName.trim(),
+      hostel_block: params.hostelBlock?.trim() || null,
+      leaderboard_opt_in: params.leaderboardOptIn,
+      leaderboard_alias: params.leaderboardAlias?.trim() || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', params.userId);
+  return { error: error ? error.message : null };
+}
+
+export async function uploadResaleImageInSupabase(
+  userId: string,
+  file: File
+): Promise<{ url: string | null; error: string | null }> {
+  if (!supabase) return { url: null, error: 'Supabase not configured' };
+  if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+    return { url: null, error: 'Only JPEG, PNG, and WebP images are allowed' };
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    return { url: null, error: 'Image must be 2 MB or smaller' };
+  }
+  const ext = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'png';
+  const safePath = `resale/${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const { error: uploadErr } = await supabase.storage
+    .from('product-images')
+    .upload(safePath, file, { cacheControl: '3600', upsert: false });
+  if (uploadErr) return { url: null, error: uploadErr.message };
+  const { data } = supabase.storage.from('product-images').getPublicUrl(safePath);
+  return { url: data.publicUrl, error: null };
+}
+
+export async function resaleCreateListingInSupabase(params: {
+  title: string;
+  description: string;
+  category: string;
+  condition: string;
+  defectDisclosure: string;
+  missingAccessories: string;
+  pricingMode: 'fixed' | 'negotiable';
+  pricePaise: number;
+  imageSrc: string;
+  pickupZone: string;
+}): Promise<{ id: string | null; error: string | null }> {
+  if (!supabase) return { id: null, error: 'Supabase not configured' };
+  const { data, error } = await supabase.rpc('rpc_resale_create_listing', {
+    p_title: params.title,
+    p_description: params.description,
+    p_category: params.category,
+    p_condition: params.condition,
+    p_defect_disclosure: params.defectDisclosure,
+    p_missing_accessories: params.missingAccessories,
+    p_pricing_mode: params.pricingMode,
+    p_price_paise: params.pricePaise,
+    p_image_src: params.imageSrc,
+    p_pickup_zone: params.pickupZone,
+  });
+  return { id: (data as string) ?? null, error: error ? error.message : null };
+}
+
+export async function resaleRemoveListingInSupabase(
+  listingId: string
+): Promise<{ error: string | null }> {
+  if (!supabase) return { error: 'Supabase not configured' };
+  const { error } = await supabase.rpc('rpc_resale_remove_listing', {
+    p_listing_id: listingId,
+  });
+  return { error: error ? error.message : null };
+}
+
+export async function resalePlaceOfferInSupabase(
+  listingId: string,
+  offeredPaise: number
+): Promise<{ id: string | null; error: string | null }> {
+  if (!supabase) return { id: null, error: 'Supabase not configured' };
+  const { data, error } = await supabase.rpc('rpc_resale_place_offer', {
+    p_listing_id: listingId,
+    p_offered_paise: offeredPaise,
+  });
+  return { id: (data as string) ?? null, error: error ? error.message : null };
+}
+
+export async function resaleRespondOfferInSupabase(
+  offerId: string,
+  action: 'accept' | 'reject' | 'counter',
+  counterPaise?: number
+): Promise<{ error: string | null }> {
+  if (!supabase) return { error: 'Supabase not configured' };
+  const { error } = await supabase.rpc('rpc_resale_respond_offer', {
+    p_offer_id: offerId,
+    p_action: action,
+    p_counter_paise: counterPaise ?? null,
+  });
+  return { error: error ? error.message : null };
+}
+
+export async function resaleWithdrawOfferInSupabase(
+  offerId: string
+): Promise<{ error: string | null }> {
+  if (!supabase) return { error: 'Supabase not configured' };
+  const { error } = await supabase.rpc('rpc_resale_withdraw_offer', {
+    p_offer_id: offerId,
+  });
+  return { error: error ? error.message : null };
+}
+
 export async function sellerRecordCapitalOrWithdrawalInSupabase(params: {
   storeId: string;
   kind: 'capital_contribution' | 'owner_withdrawal' | 'balance_adjustment';
@@ -803,7 +919,7 @@ export async function sellerRecordCapitalOrWithdrawalInSupabase(params: {
 
 export async function fetchSupabaseOnboardingAndCatalogData() {
   if (!supabase) return null;
-  const [cats, storeCats, apps, acts, batches, offSales, expenses, ledger, receivables] = await Promise.all([
+  const [cats, storeCats, apps, acts, batches, offSales, expenses, ledger, receivables, resaleListings, resaleOffers] = await Promise.all([
     supabase.from('categories').select('id, name, icon_name, is_enabled'),
     supabase.from('store_categories').select('store_id, category_id'),
     supabase
@@ -836,6 +952,14 @@ export async function fetchSupabaseOnboardingAndCatalogData() {
       .from('offline_receivables')
       .select('id, store_id, seller_id, customer_label, offline_sale_id, original_amount_paise, amount_received_paise, status, due_date, notes, created_at, updated_at')
       .order('created_at', { ascending: false }),
+    supabase
+      .from('casual_resale_listings')
+      .select('id, seller_id, title, description, category, condition, defect_disclosure, missing_accessories, pricing_mode, price_paise, image_src, pickup_zone, approval_status, listing_status, created_at')
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('casual_offers')
+      .select('id, listing_id, buyer_id, offered_paise, counter_paise, status, history, created_at')
+      .order('created_at', { ascending: false }),
   ]);
   return {
     categories: cats.error ? null : (cats.data ?? []),
@@ -847,6 +971,8 @@ export async function fetchSupabaseOnboardingAndCatalogData() {
     sellerExpenses: expenses.error ? null : (expenses.data ?? []),
     financialLedger: ledger.error ? null : (ledger.data ?? []),
     offlineReceivables: receivables.error ? null : (receivables.data ?? []),
+    casualResaleListings: resaleListings.error ? null : (resaleListings.data ?? []),
+    casualOffers: resaleOffers.error ? null : (resaleOffers.data ?? []),
   };
 }
 

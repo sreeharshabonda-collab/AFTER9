@@ -11,9 +11,16 @@ import { LeaderboardPeriod } from '../types/marketplace';
 interface LeaderboardPageProps {
   engine: MarketplaceEngine;
   currentUserId: string;
+  isOptedIn?: boolean;
+  onOpenProfile?: () => void;
 }
 
-export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({ engine, currentUserId }) => {
+export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
+  engine,
+  currentUserId,
+  isOptedIn = true,
+  onOpenProfile,
+}) => {
   const [period, setPeriod] = useState<LeaderboardPeriod>('weekly');
   const [remoteData, setRemoteData] = useState<SupabaseChampionsData | null>(null);
   const [loadingRemote, setLoadingRemote] = useState<boolean>(isSupabaseConfigured);
@@ -176,6 +183,24 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({ engine, curren
           ))}
         </div>
       </div>
+
+      {!isOptedIn && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D4AF37]/30 bg-[#D4AF37]/10 px-4 py-3 text-xs text-[#F5F5F5]">
+          <span>
+            You are currently opted out of public Champions rankings. Enable{' '}
+            <strong>AFTER9 Champions opt-in</strong> in Profile to appear here.
+          </span>
+          {onOpenProfile ? (
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              className="rounded-lg bg-[#D4AF37] px-3 py-1.5 text-xs font-semibold text-[#0B0B0D] cursor-pointer"
+            >
+              Open Profile Privacy
+            </button>
+          ) : null}
+        </div>
+      )}
 
       {loadingRemote ? (
         <div className="mb-6 rounded-2xl border border-white/10 bg-[#19191F] p-6 text-center text-xs text-[#9CA3AF]">

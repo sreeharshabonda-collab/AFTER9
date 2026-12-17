@@ -8,6 +8,7 @@ import {
   signInWithGoogle,
   signOutSupabase,
   submitActivationPaymentInSupabase,
+  updateOwnProfileInSupabase,
 } from '../lib/supabase';
 import { MarketplaceEngine } from '../services/marketplaceEngine';
 import { AppNotification, PaymentMethod, UserProfile } from '../types/marketplace';
@@ -245,9 +246,23 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           Personal Profile &amp; AFTER9 Champions Privacy
         </h3>
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
+            setError(null);
             try {
+              if (isSupabaseConfigured && isAuthenticated) {
+                const { error: sbErr } = await updateOwnProfileInSupabase({
+                  userId: activeUser.id,
+                  displayName: editName,
+                  hostelBlock: editHostel,
+                  leaderboardOptIn: lbOptIn,
+                  leaderboardAlias: lbAlias,
+                });
+                if (sbErr) {
+                  setError(sbErr);
+                  return;
+                }
+              }
               engine.updateOwnProfile({
                 userId: activeUser.id,
                 displayName: editName,

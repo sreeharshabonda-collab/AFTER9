@@ -386,6 +386,35 @@ export function App() {
             createdAtMs: new Date(r.created_at).getTime(),
             updatedAtMs: new Date(r.updated_at).getTime(),
           })),
+          casualResaleListings: extraRes.casualResaleListings?.map((l) => ({
+            id: l.id,
+            sellerId: l.seller_id,
+            sellerName: engineRef.current?.getState().users[l.seller_id]?.displayName ?? 'Campus Student',
+            title: l.title,
+            description: l.description,
+            category: l.category,
+            condition: l.condition,
+            defectDisclosure: l.defect_disclosure,
+            missingAccessories: l.missing_accessories,
+            pricingMode: l.pricing_mode,
+            pricePaise: l.price_paise,
+            imageSrc: l.image_src,
+            pickupZone: l.pickup_zone,
+            approvalStatus: l.approval_status,
+            listingStatus: l.listing_status,
+            createdAtMs: new Date(l.created_at).getTime(),
+          })),
+          casualOffers: extraRes.casualOffers?.map((o) => ({
+            id: o.id,
+            listingId: o.listing_id,
+            buyerId: o.buyer_id,
+            buyerName: engineRef.current?.getState().users[o.buyer_id]?.displayName ?? 'Campus Buyer',
+            offeredPaise: o.offered_paise,
+            counterPaise: o.counter_paise ?? undefined,
+            status: o.status,
+            history: Array.isArray(o.history) ? o.history : [],
+            createdAtMs: new Date(o.created_at).getTime(),
+          })),
         });
       }
 
@@ -937,8 +966,12 @@ export function App() {
           <OneTimeSellerDashboard
             engine={engine}
             seller={activeUser}
-            onRefresh={refresh}
+            onRefresh={handleLiveRefresh}
             onToast={showToast}
+            onClose={() => {
+              setIsOneTimeDashboardOpen(false);
+              setActiveTab('resale');
+            }}
           />
         ) : (
           <>
@@ -982,7 +1015,12 @@ export function App() {
             )}
 
             {activeTab === 'champions' && (
-              <LeaderboardPage engine={engine} currentUserId={activeUser.id} />
+              <LeaderboardPage
+                engine={engine}
+                currentUserId={activeUser.id}
+                isOptedIn={activeUser.leaderboardOptIn}
+                onOpenProfile={() => setActiveTab('profile')}
+              />
             )}
 
             {activeTab === 'orders' && (

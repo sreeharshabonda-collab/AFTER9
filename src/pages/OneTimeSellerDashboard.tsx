@@ -1,8 +1,15 @@
 import React, { useState } from 'react';
-import { CheckCircle2, KeyRound, Plus, Receipt, Repeat, Trash2, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ImagePlus, KeyRound, Plus, Receipt, Repeat, Trash2, XCircle } from 'lucide-react';
 import { formatInr } from '../data/mockData';
 import { MarketplaceEngine, calculateOneTimeSellerFeePaise } from '../services/marketplaceEngine';
 import { CasualResaleListing, PaymentMethod, UserProfile } from '../types/marketplace';
+import {
+  isSupabaseConfigured,
+  resaleCreateListingInSupabase,
+  resaleRemoveListingInSupabase,
+  resaleRespondOfferInSupabase,
+  uploadResaleImageInSupabase,
+} from '../lib/supabase';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -12,6 +19,7 @@ interface OneTimeSellerDashboardProps {
   seller: UserProfile;
   onRefresh: () => void;
   onToast: (msg: string) => void;
+  onClose?: () => void;
 }
 
 export const OneTimeSellerDashboard: React.FC<OneTimeSellerDashboardProps> = ({
@@ -19,6 +27,7 @@ export const OneTimeSellerDashboard: React.FC<OneTimeSellerDashboardProps> = ({
   seller,
   onRefresh,
   onToast,
+  onClose,
 }) => {
   const [showCreate, setShowCreate] = useState(false);
   const [title, setTitle] = useState('');
@@ -30,6 +39,9 @@ export const OneTimeSellerDashboard: React.FC<OneTimeSellerDashboardProps> = ({
   const [pricingMode, setPricingMode] = useState<'fixed' | 'negotiable'>('negotiable');
   const [priceInr, setPriceInr] = useState('');
   const [pickupZone, setPickupZone] = useState('');
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string>('');
+  const [submitting, setSubmitting] = useState(false);
   const [counterInr, setCounterInr] = useState<Record<string, string>>({});
   const [pickupCodeInput, setPickupCodeInput] = useState<Record<string, string>>({});
   const [verifyMethod, setVerifyMethod] = useState<PaymentMethod>('upi_pickup');
@@ -49,10 +61,43 @@ export const OneTimeSellerDashboard: React.FC<OneTimeSellerDashboardProps> = ({
   const activeTx = myTransactions.find((t) => t.status === 'reserved');
   const myFeeRecords = state.oneTimeFeeRecords.filter((f) => f.sellerId === seller.id);
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
+    setSubmitting(true);
     try {
-      const created = engine.createCasualListing({
+      const pricePaise = Math.round((Number(priceInr) || 0) * 100);
+      let imageSrc = '';
+      if (isSupabaseConfigured) {
+        if (imageFile) {
+          const upload = await uploadResaleImageInSupabase(seller.id, imageFile);
+          if (upload.error || !upload.url) {
+            setError(upload.error ?? 'Image upload failed');
+            return;
+          }
+          imageSrc = upload.url;
+        }
+        const createdSb = await resaleCreateListingInSupabase({
+          title,
+          description,
+          category,
+          condition,
+          defectDisclosure: defects,
+          missingAccessories: missingAcc,
+          pricingMode,
+          pricePaise,
+          imageSrc,
+          pickupZone,
+        });
+        if (createdSb.error) {
+          setError(createdSb.error);
+          return;
+        }
+      } else if (imagePreview) {
+        imageSrc = imagePreview;
+      }
+
+      engine.createCasualListing({
         sellerId: seller.id,
         title,
         description,
@@ -61,21 +106,26 @@ export const OneTimeSellerDashboard: React.FC<OneTimeSellerDashboardProps> = ({
         defectDisclosure: defects,
         missingAccessories: missingAcc,
         pricingMode,
-        pricePaise: Math.round((Number(priceInr) || 0) * 100),
+        pricePaise,
+        imageSrc,
         pickupZone,
       });
       setShowCreate(false);
       setTitle('');
       setDescription('');
+      setDefects('');
+      setMissingAcc('');
+      setPriceInr('');
+      setPickupZone('');
+      setImageFile(null);
+      setImagePreview('');
       setError(null);
       onRefresh();
-      onToast(
-        created.approvalStatus === 'approved'
-          ? 'Listing published immediately (< ₹500, ₹0 fee)'
-          : 'Listing submitted for Super Admin approval (≥ ₹500)'
-      );
+      onToast('Listing published to Resale Marketplace!');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create listing');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -91,19 +141,27 @@ export const OneTimeSellerDashboard: React.FC<OneTimeSellerDashboardProps> = ({
             Free registration &amp; ₹0 platform fee on all one-time resale items • Max 1 active listing
           </p>
         </div>
-        {!currentListing ? (
-          <Button variant="primary" size="sm" onClick={() => setShowCreate((v) => !v)}>
-            <Plus className="h-4 w-4" />
-            Create Listing
-          </Button>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {onClose ? (
+            <Button variant="secondary" size="sm" onClick={onClose}>
+              <ArrowLeft className="h-4 w-4" />
+              Back to Resale
+            </Button>
+          ) : null}
+          {!currentListing ? (
+            <Button variant="primary" size="sm" onClick={() => setShowCreate((v) => !v)}>
+              <Plus className="h-4 w-4" />
+              Create Listing
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       {showCreate && !currentListing ? (
         <Card className="p-5">
           <form onSubmit={handleCreate} className="space-y-3">
             <h2 className="font-display text-sm font-bold text-[#F5F5F5]">
-              New One-Time Listing (Requires Admin Approval)
+              New One-Time Listing
             </h2>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <input
@@ -178,9 +236,44 @@ export const OneTimeSellerDashboard: React.FC<OneTimeSellerDashboardProps> = ({
               placeholder="Description"
               className="h-10 w-full rounded-xl border border-white/10 bg-[#0B0B0D] px-3 text-xs text-[#F5F5F5]"
             />
+            <div className="space-y-2 rounded-xl border border-white/10 bg-[#0B0B0D] p-3">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[#F5F5F5]">
+                <ImagePlus className="h-4 w-4 text-[#D4AF37]" />
+                <span>Product Photo (optional, JPG/PNG/WebP up to 5 MB)</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] ?? null;
+                    setImageFile(file);
+                    setImagePreview(file ? URL.createObjectURL(file) : '');
+                  }}
+                />
+              </label>
+              {imagePreview ? (
+                <div className="flex items-center gap-3">
+                  <img
+                    src={imagePreview}
+                    alt="Listing preview"
+                    className="h-16 w-16 rounded-lg object-cover border border-white/10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImageFile(null);
+                      setImagePreview('');
+                    }}
+                    className="text-xs text-red-400 hover:underline cursor-pointer"
+                  >
+                    Remove photo
+                  </button>
+                </div>
+              ) : null}
+            </div>
             {error ? <p className="text-xs text-red-400">{error}</p> : null}
-            <Button type="submit" variant="primary" size="sm">
-              Submit for Admin Approval
+            <Button type="submit" variant="primary" size="sm" disabled={submitting}>
+              {submitting ? 'Publishing...' : 'Publish Listing'}
             </Button>
           </form>
         </Card>
@@ -202,32 +295,52 @@ export const OneTimeSellerDashboard: React.FC<OneTimeSellerDashboardProps> = ({
 
         {!currentListing ? (
           <p className="text-xs text-[#9CA3AF]">
-            No active listing. You can publish 1 item at a time after admin approval.
+            No active listing. You can publish 1 item at a time — it goes live immediately.
           </p>
         ) : (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#0B0B0D] p-3.5">
-              <div>
-                <p className="font-display text-base font-bold text-[#F5F5F5]">
-                  {currentListing.title}
-                </p>
-                <p className="text-xs text-[#9CA3AF]">
-                  {formatInr(currentListing.pricePaise)} • {currentListing.condition.replace('_', ' ')} •{' '}
-                  {currentListing.pickupZone}
-                </p>
+              <div className="flex items-center gap-3">
+                {currentListing.imageSrc ? (
+                  <img
+                    src={currentListing.imageSrc}
+                    alt={currentListing.title}
+                    className="h-14 w-14 rounded-lg object-cover border border-white/10"
+                  />
+                ) : null}
+                <div>
+                  <p className="font-display text-base font-bold text-[#F5F5F5]">
+                    {currentListing.title}
+                  </p>
+                  <p className="text-xs text-[#9CA3AF]">
+                    {formatInr(currentListing.pricePaise)} • {currentListing.condition.replace('_', ' ')} •{' '}
+                    {currentListing.pickupZone}
+                  </p>
+                </div>
               </div>
               {currentListing.listingStatus === 'active' ? (
                 <Button
                   variant="danger"
                   size="sm"
-                  onClick={() => {
-                    engine.withdrawCasualListing(seller.id, currentListing.id);
-                    onRefresh();
-                    onToast('Listing withdrawn');
+                  onClick={async () => {
+                    try {
+                      if (isSupabaseConfigured) {
+                        const res = await resaleRemoveListingInSupabase(currentListing.id);
+                        if (res.error) {
+                          onToast(res.error);
+                          return;
+                        }
+                      }
+                      engine.removeCasualListing(seller.id, currentListing.id);
+                      onRefresh();
+                      onToast('Listing removed');
+                    } catch (err) {
+                      onToast(err instanceof Error ? err.message : 'Failed to remove listing');
+                    }
                   }}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  Withdraw
+                  Remove Listing
                 </Button>
               ) : null}
             </div>
@@ -262,14 +375,25 @@ export const OneTimeSellerDashboard: React.FC<OneTimeSellerDashboardProps> = ({
                           <Button
                             variant="success"
                             size="sm"
-                            onClick={() => {
-                              engine.respondCasualOffer({
-                                sellerId: seller.id,
-                                offerId: o.id,
-                                decision: 'accepted',
-                              });
-                              onRefresh();
-                              onToast('Offer accepted! Item reserved for pickup.');
+                            onClick={async () => {
+                              try {
+                                if (isSupabaseConfigured) {
+                                  const res = await resaleRespondOfferInSupabase(o.id, 'accept');
+                                  if (res.error) {
+                                    onToast(res.error);
+                                    return;
+                                  }
+                                }
+                                engine.respondCasualOffer({
+                                  sellerId: seller.id,
+                                  offerId: o.id,
+                                  decision: 'accepted',
+                                });
+                                onRefresh();
+                                onToast('Offer accepted! Item reserved for pickup.');
+                              } catch (err) {
+                                onToast(err instanceof Error ? err.message : 'Accept failed');
+                              }
                             }}
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" />
@@ -287,13 +411,21 @@ export const OneTimeSellerDashboard: React.FC<OneTimeSellerDashboardProps> = ({
                           <Button
                             variant="secondary"
                             size="sm"
-                            onClick={() => {
+                            onClick={async () => {
                               try {
+                                const counterPaise = Math.round((Number(counterInr[o.id]) || 0) * 100);
+                                if (isSupabaseConfigured) {
+                                  const res = await resaleRespondOfferInSupabase(o.id, 'counter', counterPaise);
+                                  if (res.error) {
+                                    onToast(res.error);
+                                    return;
+                                  }
+                                }
                                 engine.respondCasualOffer({
                                   sellerId: seller.id,
                                   offerId: o.id,
                                   decision: 'countered',
-                                  counterPaise: Math.round((Number(counterInr[o.id]) || 0) * 100),
+                                  counterPaise,
                                 });
                                 onRefresh();
                                 onToast('Counteroffer sent');
@@ -307,13 +439,24 @@ export const OneTimeSellerDashboard: React.FC<OneTimeSellerDashboardProps> = ({
                           <Button
                             variant="danger"
                             size="sm"
-                            onClick={() => {
-                              engine.respondCasualOffer({
-                                sellerId: seller.id,
-                                offerId: o.id,
-                                decision: 'rejected',
-                              });
-                              onRefresh();
+                            onClick={async () => {
+                              try {
+                                if (isSupabaseConfigured) {
+                                  const res = await resaleRespondOfferInSupabase(o.id, 'reject');
+                                  if (res.error) {
+                                    onToast(res.error);
+                                    return;
+                                  }
+                                }
+                                engine.respondCasualOffer({
+                                  sellerId: seller.id,
+                                  offerId: o.id,
+                                  decision: 'rejected',
+                                });
+                                onRefresh();
+                              } catch (err) {
+                                onToast(err instanceof Error ? err.message : 'Reject failed');
+                              }
                             }}
                           >
                             <XCircle className="h-3.5 w-3.5" />

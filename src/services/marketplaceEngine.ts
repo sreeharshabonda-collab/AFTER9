@@ -2695,7 +2695,6 @@ export class MarketplaceEngine {
     }
 
     const nowMs = Date.now();
-    const requiresAdminApproval = params.pricePaise >= 50000;
     const listing: CasualResaleListing = {
       id: `resale-${nowMs}`,
       sellerId: params.sellerId,
@@ -2708,25 +2707,32 @@ export class MarketplaceEngine {
       missingAccessories: params.missingAccessories?.trim() || 'None',
       pricingMode: params.pricingMode,
       pricePaise: params.pricePaise,
-      imageSrc: params.imageSrc || '/assets/bourbon-100g.jpg',
+      imageSrc: params.imageSrc || '',
       pickupZone: params.pickupZone.trim(),
-      approvalStatus: requiresAdminApproval ? 'pending' : 'approved',
+      approvalStatus: 'approved',
       listingStatus: 'active',
       createdAtMs: nowMs,
     };
     this.state.casualResaleListings.unshift(listing);
-    if (requiresAdminApproval) {
-      this.state.approvalRequests.unshift({
-        id: `apr-${listing.id}`,
-        category: 'resale_listing',
-        applicantId: params.sellerId,
-        targetId: listing.id,
-        title: `High-Value Resale Listing (>= ₹500): ${listing.title}`,
-        summary: `${listing.condition} • ₹${(listing.pricePaise / 100).toFixed(2)} • ${listing.pickupZone}`,
-        status: 'pending',
-        history: [{ status: 'pending', atMs: nowMs }],
-        createdAtMs: nowMs,
-      });
+    this.saveToStorage();
+    return listing;
+  }
+
+  public removeCasualListing(actorId: string, listingId: string): CasualResaleListing {
+    const actor = this.state.users[actorId];
+    if (!actor || actor.isSuspended) {
+      throw new Error('Suspended accounts cannot remove listings');
+    }
+    const listing = this.state.casualResaleListings.find((l) => l.id === listingId);
+    if (!listing) throw new Error('Listing not found');
+    if (listing.sellerId !== actorId && actor.role !== 'super_admin') {
+      throw new Error('Only the listing owner or Super Admin can remove this listing');
+    }
+    listing.listingStatus = 'removed';
+    for (const offer of this.state.casualOffers) {
+      if (offer.listingId === listingId && (offer.status === 'pending' || offer.status === 'countered')) {
+        offer.status = 'rejected';
+      }
     }
     this.saveToStorage();
     return listing;
@@ -4310,6 +4316,8 @@ export class MarketplaceEngine {
     sellerExpenses?: MarketplaceState['sellerExpenses'];
     financialLedger?: MarketplaceState['financialLedger'];
     offlineReceivables?: MarketplaceState['offlineReceivables'];
+    casualResaleListings?: MarketplaceState['casualResaleListings'];
+    casualOffers?: MarketplaceState['casualOffers'];
   }) {
     if (params.categories && params.categories.length > 0) {
       this.state.categories = params.categories;
@@ -4344,6 +4352,12 @@ export class MarketplaceEngine {
     }
     if (params.offlineReceivables) {
       this.state.offlineReceivables = params.offlineReceivables;
+    }
+    if (params.casualResaleListings) {
+      this.state.casualResaleListings = params.casualResaleListings;
+    }
+    if (params.casualOffers) {
+      this.state.casualOffers = params.casualOffers;
     }
 
     // Rebuild approvalRequests from live seller applications & pending verifications
